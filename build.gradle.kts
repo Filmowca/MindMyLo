@@ -7,13 +7,42 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose") version "2.1.0"
 }
 
-// The release signing key lives next to this file and is created locally
-// (see INSTALL.md). Its passwords are read from keystore.properties, which
-// is never part of the app itself.
+// Release signing credentials are read primarily from environment variables
+// (KEYSTORE_PATH, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD — used in CI),
+// with optional local keystore.properties fallback, and a safe fallback to
+// debug signing when building locally without a release keystore.
 val signingProps = Properties().apply {
     val f = file("keystore.properties")
     if (f.exists()) f.inputStream().use { load(it) }
 }
+
+val resolvedStoreFile: File? = System.getenv("KEYSTORE_PATH")
+    ?.takeIf { it.isNotBlank() }
+    ?.let { file(it) }
+    ?.takeIf { it.isFile }
+    ?: signingProps.getProperty("storeFile")
+        ?.takeIf { it.isNotBlank() }
+        ?.let { file(it) }
+        ?.takeIf { it.isFile }
+
+val resolvedStorePassword: String? = System.getenv("KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
+    ?: signingProps.getProperty("storePassword")?.takeIf { it.isNotBlank() }
+val resolvedKeyAlias: String? = System.getenv("KEY_ALIAS")?.takeIf { it.isNotBlank() }
+    ?: signingProps.getProperty("keyAlias")?.takeIf { it.isNotBlank() }
+val resolvedKeyPassword: String? = System.getenv("KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+    ?: signingProps.getProperty("keyPassword")?.takeIf { it.isNotBlank() }
+
+val hasReleaseSigning: Boolean = resolvedStoreFile != null &&
+    resolvedStorePassword != null &&
+    resolvedKeyAlias != null &&
+    resolvedKeyPassword != null
+
+val resolvedVersionCode: Int = findProperty("versionCode")
+    ?.toString()
+    ?.trim()
+    ?.toIntOrNull()
+    ?.takeIf { it > 0 }
+    ?: 1
 
 // Optional: build outside a synced folder (OneDrive can lock build files).
 (findProperty("csBuildDir") as String? ?: System.getenv("CS_BUILD_DIR")
@@ -34,9 +63,8 @@ android {
         applicationId = "com.filmowca.mindmylo"
         minSdk = 26
         targetSdk = 35
-        // Own identity and versioning, independent of the original app's. Raise versionCode for
-        // every release so updates install over the previous one and keep its data.
-        versionCode = 7
+        // Accepts -PversionCode=<int> from Gradle / CI (defaults to 1 locally).
+        versionCode = resolvedVersionCode
         versionName = "1.5.0"
         // Measures the rules in mechanics.json inside the installed app (see tools/measure-mechanics.ps1).
         testInstrumentationRunner = "com.craft.capturespace.MeasureRules"
@@ -65,11 +93,11 @@ android {
 
     signingConfigs {
         create("release") {
-            if (signingProps.getProperty("storeFile") != null) {
-                storeFile = file(signingProps.getProperty("storeFile"))
-                storePassword = signingProps.getProperty("storePassword")
-                keyAlias = signingProps.getProperty("keyAlias")
-                keyPassword = signingProps.getProperty("keyPassword")
+            if (hasReleaseSigning) {
+                storeFile = resolvedStoreFile
+                storePassword = resolvedStorePassword
+                keyAlias = resolvedKeyAlias
+                keyPassword = resolvedKeyPassword
             }
         }
     }
@@ -77,8 +105,10 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            if (signingProps.getProperty("storeFile") != null) {
-                signingConfig = signingConfigs.getByName("release")
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
             }
         }
     }
