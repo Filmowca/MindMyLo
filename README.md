@@ -4,12 +4,12 @@
   <img src="assets/badges/version.svg" alt="version: 1.5.0">
   <img src="assets/badges/android.svg" alt="install: Android 8.0+">
   <img src="assets/badges/ui.svg" alt="UI: Kotlin / Compose">
-  <img src="assets/badges/license.svg" alt="license: MIT">
+  <a href="LICENSE"><img src="assets/badges/license.svg" alt="license: Source-Available (All Rights Reserved)"></a>
 </p>
 
-**MindMylo** is a **100% free, ad-free, open-source** personal notes, voice recorder and capture space for Android powered entirely by **local, offline on-device AI**. Record voice notes, save screenshots, photos, PDFs, Office documents and web links — MindMylo transcribes speech, extracts concise 3–4 bullet-point summaries and actionable tasks/reminders directly on your phone's processor, with **no cloud account and no API key**.
+**MindMylo** is a **100% free, ad-free, source-available** personal notes, voice recorder and capture space for Android powered entirely by **local, offline on-device AI**. Record voice notes, save screenshots, photos, PDFs, Office documents and web links — MindMylo transcribes speech, extracts concise 3–4 bullet-point summaries and actionable tasks/reminders directly on your phone's processor, with **no cloud account and no API key**.
 
-**Kotlin 2.1 · Jetpack Compose Material Design 3 (Material You) · On-device Whisper & Qwen3.5 · MIT License**
+**Kotlin 2.1 · Jetpack Compose Material Design 3 (Material You) · On-device Whisper & Qwen3.5 · All Rights Reserved (100% free for personal use)**
 
 ---
 
@@ -31,7 +31,7 @@
 
 ## Quick Start
 
-1. Download **`MindMylo.apk`** from the [**Releases**](https://github.com/Filmowca/MindMylo/releases) page and install it on your Android 8.0+ phone.
+1. Download **`MindMylo.apk`** from the [**Releases**](https://github.com/Filmowca/MindMyLo/releases) page of [https://github.com/Filmowca/MindMyLo](https://github.com/Filmowca/MindMyLo) and install it on your Android 8.0+ phone.
 2. Open **Settings → Manage AI models & profiles**, pick the profile recommended for your phone's RAM, and tap **Download profile models** (Wi-Fi only by default, resumable, SHA-256 verified).
 3. Tap **Check active AI engine** to verify text and vision inference on your device, then start recording or capturing notes offline.
 
@@ -57,7 +57,7 @@ On Windows PowerShell, run `powershell -ExecutionPolicy Bypass -File tools\fetch
 
 ## Support
 
-> **MindMylo is 100% free, open-source and ad-free.**
+> **MindMylo is 100% free for personal use, source-available and ad-free.**
 > If MindMylo saves you time and you would like to support ongoing development and maintenance, voluntary contributions are warmly appreciated:
 
 <p align="center">
@@ -71,10 +71,22 @@ On Windows PowerShell, run `powershell -ExecutionPolicy Bypass -File tools\fetch
 
 ---
 
+## License
+
+**MindMylo** is **source-available** software distributed under **All Rights Reserved (100% free for personal use)** — Copyright (c) 2026 Filmowca.
+
+- **Free personal use & code transparency:** You may freely download, install and use MindMylo for private personal use, as well as view and inspect the source code in [https://github.com/Filmowca/MindMyLo](https://github.com/Filmowca/MindMyLo).
+- **Restrictions:** Copying, rebranding, redistribution (free or commercial) and publishing in app stores or third-party platforms without prior written permission of the author are strictly prohibited.
+- **Upstream MIT notice:** Foundational code from the original [**Open Essential**](https://github.com/X0D4N/Open-Essential) project by **Fahad Abdulla ([X0D4N](https://github.com/X0D4N))** retains its original MIT License attribution included in full inside [LICENSE](LICENSE).
+
+See [LICENSE](LICENSE) for complete terms.
+
+---
+
 ## Credits & Acknowledgements
 
-- **Upstream foundation:** MindMylo is based on the open-source [**Open Essential**](https://github.com/X0D4N/Open-Essential) project created by **[X0D4N](https://github.com/X0D4N)** (Fahad Abdulla), distributed under the [MIT License](LICENSE). Thank you for building a clean, privacy-respecting local-AI architecture for Android.
+- **Upstream foundation:** MindMylo is based on the [**Open Essential**](https://github.com/X0D4N/Open-Essential) project created by **[X0D4N](https://github.com/X0D4N)** (Fahad Abdulla), originally published under the MIT License (preserved in [LICENSE](LICENSE)). Thank you for building a clean, privacy-respecting local-AI architecture for Android.
 - **AI models & engines:** **Qwen team** (Qwen3.5-0.8B / 2B / 4B, Apache 2.0), **Unsloth** (GGUF conversion & quantization), **OpenAI** (Whisper Small & Large v3 Turbo, MIT), and **ggml contributors** (`llama.cpp`, `libmtmd`, `whisper.cpp`, MIT).
 - **Libraries:** **AndroidX / Jetpack Compose** and **PDFBox-Android** (Apache 2.0).
 
-Source code is licensed under the [MIT License](LICENSE). Full third-party notices and model licences are available in [NOTICES](NOTICES) and [Model and engine credits](docs/CREDITS.md).
+MindMylo is distributed under **All Rights Reserved (100% free for personal use, source-available)** — see [LICENSE](LICENSE). Full third-party notices and model licences are available in [NOTICES](NOTICES) and [Model and engine credits](docs/CREDITS.md).

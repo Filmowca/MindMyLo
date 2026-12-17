@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - main
-      - pl-material3
   workflow_dispatch:
 
 permissions:
@@ -18,6 +17,8 @@ jobs:
   build-apk:
     name: Build & Publish MindMylo APK
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout repository
@@ -109,7 +110,7 @@ jobs:
           path: MindMylo.apk
           if-no-files-found: error
 
-      - name: Publish APK to GitHub Pre-release (mindmylo-latest)
+      - name: Publish MindMylo.apk to GitHub Releases (mindmylo-latest)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -122,8 +123,8 @@ jobs:
           printf '%s\n' \
             "Automated build from branch \`${GITHUB_REF_NAME}\` (commit \`${SHORT_SHA}\`)." \
             "" \
-            "- 100% offline on-device AI (Whisper + Qwen3.5 with 3 RAM-matched profiles)" \
-            "- Material Design 3 / Material You & 6 UI/AI languages (PL, EN, DE, ES, FR, UK)" \
+            "- 100% free for personal use, ad-free, offline on-device AI (Whisper + Qwen3.5 with 3 RAM-matched profiles)" \
+            "- Google Material Design 3 / Material You & 6 UI/AI languages (PL, EN, DE, ES, FR, UK)" \
             "- Lightweight .zip backup & restore (Google Drive / local storage)" \
             "- Download **MindMylo.apk** directly below onto your Android phone (no ZIP extraction required)." \
             > "$NOTES_FILE"
@@ -158,7 +159,8 @@ jobs:
                 --repo "$GITHUB_REPOSITORY" \
                 --title "$TITLE" \
                 --notes-file "$NOTES_FILE" \
-                --prerelease; then
+                --prerelease=false \
+                --latest; then
                 RELEASE_OK=1
                 break
               fi
@@ -167,7 +169,7 @@ jobs:
                 --repo "$GITHUB_REPOSITORY" \
                 --title "$TITLE" \
                 --notes-file "$NOTES_FILE" \
-                --prerelease; then
+                --latest; then
                 RELEASE_OK=1
                 break
               fi
@@ -198,3 +200,5 @@ jobs:
             echo "ERROR: Could not upload MindMylo.apk after 5 attempts" >&2
             exit 1
           fi
+
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,tagName,isLatest,isPrerelease,assets

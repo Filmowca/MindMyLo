@@ -1,7 +1,58 @@
+================================================================================
+MindMylo — Source-Available License (All Rights Reserved)
+================================================================================
+
+Copyright (c) 2026 Filmowca. All rights reserved.
+Repository: https://github.com/Filmowca/MindMyLo
+
+MindMylo is provided 100% free of charge for personal use as source-available
+software. MindMylo is NOT open-source software; all rights not expressly granted
+in Section 1 below are strictly reserved by the copyright holder.
+
+1. Permitted Personal Use & Source Code Inspection
+   Permission is granted, free of charge, to any individual person to:
+   - Download, install, and use official MindMylo application builds (APK) on
+     personal devices strictly for private, non-commercial personal use.
+   - View, read, and inspect the publicly visible MindMylo source code in the
+     official repository (https://github.com/Filmowca/MindMyLo) for personal
+     transparency, security review, and educational reference, or to compile a
+     build strictly for private personal use on their own device.
+
+2. Prohibited Actions (Without Prior Written Permission)
+   Without the prior express written permission of the author (Filmowca), you
+   may NOT:
+   - Copy, duplicate, fork for public or third-party distribution, or republish
+     the MindMylo source code, UI design, branding, icons, or compiled binaries,
+     in whole or in part.
+   - Rebrand, white-label, modify for distribution, or create derivative apps,
+     products, or services based on MindMylo.
+   - Redistribute MindMylo or any modified build in any form — whether free of
+     charge or for commercial gain.
+   - Publish, upload, list, or distribute MindMylo (or any modified/rebranded
+     copy) on Google Play Store, F-Droid, third-party APK mirrors, app stores,
+     websites, or any other distribution channel.
+
+3. Disclaimer of Warranty & Limitation of Liability
+   MINDMYLO IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHOR OR COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER
+   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT, OR OTHERWISE, ARISING
+   FROM, OUT OF, OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+   DEALINGS IN THE SOFTWARE.
+
+
+================================================================================
+Upstream Attribution (Original MIT License)
+================================================================================
+
+MindMylo builds upon foundational code from the upstream Open Essential project
+(https://github.com/X0D4N/Open-Essential), originally published under the MIT
+License reproduced in full and unmodified below:
+
 MIT License
 
-Copyright (c) 2026 Open Essential contributors (X0D4N / Fahad Abdulla)
-Copyright (c) 2026 Filmowca — MindMylo modifications and redesign
+Copyright (c) Fahad Abdulla (X0D4N)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

@@ -60,5 +60,5 @@ Never commit keys, `keystore.properties` or machine-local paths.
 - `src/main/res/values*/`: localized strings (`en`, `pl`, `de`, `es`, `fr`, `uk`).
 - `src/test/`: JVM unit tests.
 - `tools/fetch-engines.sh` & `tools/fetch-engines.ps1`: pinned C++ engine fetchers.
-- `.github/workflows/build-apk.yml`: automated CI build for `main` and `pl-material3`.
-- `LICENSE`, `NOTICES` and `src/main/assets/NOTICES.txt`: MIT and third-party licences.
+- `.github/workflows/build-apk.yml`: automated CI build and GitHub Releases APK publisher on `main`.
+- `LICENSE`, `NOTICES` and `src/main/assets/NOTICES.txt`: MindMylo source-available license, upstream MIT attribution and third-party licences.

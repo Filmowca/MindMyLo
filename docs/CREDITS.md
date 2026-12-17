@@ -1,6 +1,6 @@
 # Model, engine and upstream credits
 
-MindMylo's application code is distributed under the root [MIT License](../LICENSE). Third-party components keep their own licences — see the full notices in [`NOTICES`](../NOTICES) (bundled inside the app at `src/main/assets/NOTICES.txt`).
+MindMylo's application code is source-available under **All Rights Reserved (100% free for personal use)** — see [`LICENSE`](../LICENSE). Third-party components and upstream code keep their own licences — see the full notices in [`NOTICES`](../NOTICES) (bundled inside the app at `src/main/assets/NOTICES.txt`).
 
 ## Upstream project
 
@@ -26,4 +26,4 @@ Model weights are downloaded on demand by the user or imported from device stora
 
 Archive SHA-256 hashes for the native engines are enforced by `tools/fetch-engines.sh` and `tools/fetch-engines.ps1`.
 
-Names are used strictly for attribution, not endorsement. MindMylo is an independent open-source project and is not affiliated with Nothing Technology, Google, Alibaba Cloud (Qwen), Unsloth, OpenAI or the ggml authors.
+Names are used strictly for attribution, not endorsement. MindMylo is an independent source-available project (100% free for personal use) and is not affiliated with Nothing Technology, Google, Alibaba Cloud (Qwen), Unsloth, OpenAI or the ggml authors.
