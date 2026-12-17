@@ -201,4 +201,4 @@ jobs:
             exit 1
           fi
 
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,tagName,isLatest,isPrerelease,assets
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,url,assets,isDraft,isPrerelease
