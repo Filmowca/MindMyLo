@@ -177,6 +177,7 @@ object BackupManager {
             // 7. Re-sync reminders, notifications and pending AI queue
             Reminders.rescheduleAll(ctx)
             if (app.settings.notificationShortcut) Notifications.showShortcut(ctx) else Notifications.hideShortcut(ctx)
+            com.craft.capturespace.shortcuts.EdgePanelService.sync(ctx)
             Models.refresh(ctx)
             if (app.settings.autoAnalyze && LocalAi.ready) {
                 app.scope.launch { Pipeline.resumePending(ctx.applicationContext) }

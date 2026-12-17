@@ -26,6 +26,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -45,11 +46,13 @@ import com.craft.capturespace.data.InvalidBackupException
 import com.craft.capturespace.data.Notifications
 import com.craft.capturespace.data.Reminders
 import com.craft.capturespace.shortcuts.CaptureTile
+import com.craft.capturespace.shortcuts.EdgePanelService
 import com.craft.capturespace.shortcuts.Haptics
 import com.craft.capturespace.shortcuts.KeyService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 private const val URL_SUPPI_PL = "https://suppi.pl/filmowca"
 private const val URL_KOFI_GLOBAL = "https://ko-fi.com/filmowca"
@@ -74,6 +77,7 @@ fun SettingsScreen(
     }
     val serviceOn = remember(tick) { keyServiceEnabled(ctx) }
     val assistantOn = remember(tick) { isDefaultAssistant(ctx) }
+    val overlayAllowed = remember(tick) { SysSettings.canDrawOverlays(ctx) }
 
     var appLang by remember(tick) { mutableStateOf(AppLocale.selectedTag()) }
     var linkPreviews by remember { mutableStateOf(s.linkPreviews == "on") }
@@ -87,11 +91,29 @@ fun SettingsScreen(
     var dbl by remember { mutableStateOf(s.doublePressAction) }
     var hold by remember { mutableStateOf(s.holdAction) }
     var floating by remember { mutableStateOf(s.floatingButton) }
+    var edgeOn by remember { mutableStateOf(s.edgePanel && SysSettings.canDrawOverlays(ctx)) }
+    var pendingEdgeEnable by remember { mutableStateOf(false) }
+    var edgeSide by remember { mutableStateOf(s.edgeSide) }
+    var edgePos by remember { mutableIntStateOf(s.edgePositionPercent) }
+    var edgeTrans by remember { mutableIntStateOf(s.edgeTransparency) }
     var disclose by remember { mutableStateOf(false) }
     var notif by remember { mutableStateOf(s.notificationShortcut) }
     var assist by remember { mutableStateOf(s.assistAction) }
     var reminders by remember { mutableStateOf(s.reminders) }
     var lead by remember { mutableIntStateOf(s.reminderLeadMinutes) }
+
+    LaunchedEffect(tick) {
+        val allowed = SysSettings.canDrawOverlays(ctx)
+        if (pendingEdgeEnable && allowed) {
+            pendingEdgeEnable = false
+            s.edgePanel = true
+            edgeOn = true
+            EdgePanelService.sync(ctx)
+        } else {
+            edgeOn = s.edgePanel && allowed
+            if (s.edgePanel && allowed) EdgePanelService.sync(ctx)
+        }
+    }
 
     // Backup & Restore state
     var backupBusy by remember { mutableStateOf(false) }
@@ -143,30 +165,11 @@ fun SettingsScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp),
         ) {
-            // ---------------- 1. Voluntary Support Tiles (very top of Settings) ----------------
-            Group(stringResource(R.string.settings_support_section)) {
-                Text(
-                    stringResource(R.string.settings_support_desc),
-                    color = cs.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Spacer(Modifier.height(12.dp))
-                SupportTile(
-                    badge = "PL",
-                    title = stringResource(R.string.support_pl_title),
-                    subtitle = stringResource(R.string.support_pl_sub),
-                    primaryTone = true,
-                    onClick = { open(ctx, Intent(Intent.ACTION_VIEW, Uri.parse(URL_SUPPI_PL))) },
-                )
-                Spacer(Modifier.height(10.dp))
-                SupportTile(
-                    badge = "🌐",
-                    title = stringResource(R.string.support_global_title),
-                    subtitle = stringResource(R.string.support_global_sub),
-                    primaryTone = false,
-                    onClick = { open(ctx, Intent(Intent.ACTION_VIEW, Uri.parse(URL_KOFI_GLOBAL))) },
-                )
-            }
+            // ---------------- 1. Golden "Buy me a coffee" Support Card (very top of Settings) ----------------
+            GoldenCoffeeSupportSection(
+                onOpenSuppi = { open(ctx, Intent(Intent.ACTION_VIEW, Uri.parse(URL_SUPPI_PL))) },
+                onOpenKofi = { open(ctx, Intent(Intent.ACTION_VIEW, Uri.parse(URL_KOFI_GLOBAL))) },
+            )
 
             // ---------------- 2. Language & Region ----------------
             Group(stringResource(R.string.settings_language_section)) {
@@ -245,6 +248,43 @@ fun SettingsScreen(
 
             // ---------------- 4. Backup & Data Transfer (.zip) ----------------
             Group(stringResource(R.string.settings_backup_section)) {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = cs.errorContainer,
+                    border = BorderStroke(1.5.dp, cs.error.copy(alpha = 0.80f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Box(
+                            Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(cs.error),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Ico.Warning, cs.onError, 20.dp)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.backup_warning_title),
+                                color = cs.onErrorContainer,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                stringResource(R.string.backup_warning_msg),
+                                color = cs.onErrorContainer,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
                 Text(
                     stringResource(R.string.settings_backup_desc),
                     color = cs.onSurfaceVariant,
@@ -306,6 +346,104 @@ fun SettingsScreen(
                     stringResource(R.string.settings_show_filters_sub),
                     filters,
                 ) { filters = it; s.showFilters = it }
+            }
+
+            // ---------------- 6. Samsung-style Swipe Edge Panel (SYSTEM_ALERT_WINDOW) ----------------
+            Group(stringResource(R.string.settings_edge_section)) {
+                Toggle(
+                    stringResource(R.string.settings_edge_toggle),
+                    stringResource(R.string.settings_edge_toggle_sub),
+                    edgeOn,
+                ) { wantOn ->
+                    if (wantOn) {
+                        if (SysSettings.canDrawOverlays(ctx)) {
+                            pendingEdgeEnable = false
+                            edgeOn = true
+                            s.edgePanel = true
+                            EdgePanelService.sync(ctx)
+                        } else {
+                            pendingEdgeEnable = true
+                            requestOverlayPermission(ctx)
+                        }
+                    } else {
+                        pendingEdgeEnable = false
+                        edgeOn = false
+                        s.edgePanel = false
+                        EdgePanelService.sync(ctx)
+                    }
+                }
+                if (!overlayAllowed) {
+                    Spacer(Modifier.height(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = cs.secondaryContainer.copy(alpha = 0.55f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable {
+                                Haptics.tap(ctx)
+                                pendingEdgeEnable = true
+                                requestOverlayPermission(ctx)
+                            },
+                    ) {
+                        Text(
+                            stringResource(R.string.settings_edge_perm_needed),
+                            color = cs.onSecondaryContainer,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    stringResource(R.string.settings_edge_side),
+                    color = cs.onSurface,
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Chip(
+                        text = stringResource(R.string.edge_side_left),
+                        selected = edgeSide == "left",
+                        onClick = { edgeSide = "left"; s.edgeSide = "left" },
+                    )
+                    Chip(
+                        text = stringResource(R.string.edge_side_right),
+                        selected = edgeSide != "left",
+                        onClick = { edgeSide = "right"; s.edgeSide = "right" },
+                    )
+                }
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    stringResource(R.string.settings_edge_position_fmt, edgePos),
+                    color = cs.onSurface,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Slider(
+                    value = edgePos.toFloat(),
+                    onValueChange = {
+                        val v = it.roundToInt().coerceIn(10, 90)
+                        edgePos = v
+                        s.edgePositionPercent = v
+                    },
+                    valueRange = 10f..90f,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    stringResource(R.string.settings_edge_transparency_fmt, edgeTrans),
+                    color = cs.onSurface,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Slider(
+                    value = edgeTrans.toFloat(),
+                    onValueChange = {
+                        val v = it.roundToInt().coerceIn(0, 80)
+                        edgeTrans = v
+                        s.edgeTransparency = v
+                    },
+                    valueRange = 0f..80f,
+                )
             }
 
             // ---------------- 7. Capture Shortcuts ----------------
@@ -569,6 +707,10 @@ fun SettingsScreen(
                                     dbl = s.doublePressAction
                                     hold = s.holdAction
                                     floating = s.floatingButton
+                                    edgeOn = s.edgePanel && SysSettings.canDrawOverlays(ctx)
+                                    edgeSide = s.edgeSide
+                                    edgePos = s.edgePositionPercent
+                                    edgeTrans = s.edgeTransparency
                                     notif = s.notificationShortcut
                                     assist = s.assistAction
                                     reminders = s.reminders
@@ -617,22 +759,104 @@ fun SettingsScreen(
 }
 
 @Composable
+private fun GoldenCoffeeSupportSection(
+    onOpenSuppi: () -> Unit,
+    onOpenKofi: () -> Unit,
+) {
+    val dark = LocalTones.current.dark
+    val cardBg = if (dark) Color(0xFF3D3100) else Color(0xFFFFF4C2)
+    val cardBorder = if (dark) Color(0xFFF5C518) else Color(0xFFE0AC00)
+    val headerFg = if (dark) Color(0xFFFFE07D) else Color(0xFF3B2A00)
+    val descFg = if (dark) Color(0xFFEAD796) else Color(0xFF5C4300)
+    val iconBadgeBg = Color(0xFFF5C518)
+    val iconBadgeFg = Color(0xFF261900)
+
+    Spacer(Modifier.height(18.dp))
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = cardBg,
+        border = BorderStroke(1.5.dp, cardBorder),
+        tonalElevation = 2.dp,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(iconBadgeBg),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Ico.Coffee, iconBadgeFg, 20.dp)
+                }
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    stringResource(R.string.settings_support_section),
+                    color = headerFg,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                stringResource(R.string.settings_support_desc),
+                color = descFg,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Spacer(Modifier.height(12.dp))
+            SupportTile(
+                badge = "PL",
+                title = stringResource(R.string.support_pl_title),
+                subtitle = stringResource(R.string.support_pl_sub),
+                primaryTone = true,
+                dark = dark,
+                onClick = onOpenSuppi,
+            )
+            Spacer(Modifier.height(10.dp))
+            SupportTile(
+                badge = "🌐",
+                title = stringResource(R.string.support_global_title),
+                subtitle = stringResource(R.string.support_global_sub),
+                primaryTone = false,
+                dark = dark,
+                onClick = onOpenKofi,
+            )
+        }
+    }
+}
+
+@Composable
 private fun SupportTile(
     badge: String,
     title: String,
     subtitle: String,
     primaryTone: Boolean,
+    dark: Boolean,
     onClick: () -> Unit,
 ) {
-    val cs = MaterialTheme.colorScheme
     val ctx = LocalContext.current
-    val container = if (primaryTone) cs.primaryContainer.copy(alpha = 0.65f) else cs.secondaryContainer.copy(alpha = 0.6f)
-    val badgeBg = if (primaryTone) cs.primary else cs.secondary
-    val badgeFg = if (primaryTone) cs.onPrimary else cs.onSecondary
+    val container = when {
+        dark && primaryTone -> Color(0xFF544300)
+        dark -> Color(0xFF493A00)
+        primaryTone -> Color(0xFFFFE585)
+        else -> Color(0xFFFFFAEA)
+    }
+    val borderColor = if (dark) {
+        Color(0xFFF5C518).copy(alpha = if (primaryTone) 0.75f else 0.45f)
+    } else {
+        Color(0xFFD49E00).copy(alpha = if (primaryTone) 0.75f else 0.45f)
+    }
+    val badgeBg = if (primaryTone) Color(0xFFF5C518) else if (dark) Color(0xFF6B5600) else Color(0xFFFFECB3)
+    val badgeFg = if (primaryTone) Color(0xFF261900) else if (dark) Color(0xFFFFE585) else Color(0xFF3B2A00)
+    val titleFg = if (dark) Color(0xFFFFF5CC) else Color(0xFF261900)
+    val subFg = if (dark) Color(0xFFE8D592) else Color(0xFF5C4300)
+    val arrowFg = if (dark) Color(0xFFF5C518) else Color(0xFF7A5900)
+
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = container,
-        border = BorderStroke(1.dp, cs.primary.copy(alpha = if (primaryTone) 0.35f else 0.18f)),
+        border = BorderStroke(1.dp, borderColor),
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
@@ -650,12 +874,24 @@ private fun SupportTile(
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(title, color = cs.onSurface, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Text(subtitle, color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                Text(title, color = titleFg, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(subtitle, color = subFg, style = MaterialTheme.typography.bodySmall)
             }
             Spacer(Modifier.width(8.dp))
-            Text("↗", color = cs.primary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Icon(Ico.Coffee, arrowFg, 18.dp)
+            Spacer(Modifier.width(6.dp))
+            Text("↗", color = arrowFg, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
         }
+    }
+}
+
+private fun requestOverlayPermission(ctx: Context) {
+    val specific = Intent(SysSettings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + ctx.packageName))
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    try {
+        ctx.startActivity(specific)
+    } catch (_: Exception) {
+        open(ctx, Intent(SysSettings.ACTION_MANAGE_OVERLAY_PERMISSION))
     }
 }
 

@@ -159,6 +159,27 @@ private val AppShapes = Shapes(
     extraLarge = RoundedCornerShape(28.dp),
 )
 
+/** Resolves the active Material 3 ColorScheme (including Android 12+ Material You) for both Compose and Overlay Views. */
+fun resolveColorScheme(
+    context: android.content.Context,
+    mode: Int = 0,
+    dynamicColor: Boolean = true,
+): androidx.compose.material3.ColorScheme {
+    val dark = when (mode) {
+        1 -> false
+        2 -> true
+        else -> (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+    }
+    return when {
+        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        }
+        dark -> GoogleDarkColorScheme
+        else -> GoogleLightColorScheme
+    }
+}
+
 @Composable
 fun SpaceTheme(
     mode: Int = 0,

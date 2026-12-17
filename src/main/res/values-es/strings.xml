@@ -278,11 +278,11 @@
     <string name="link_consent_title">¿Obtener vistas previas de enlaces?</string>
     <string name="link_consent_msg">Para describir los enlaces compartidos, MindMylo puede leer el título público, la descripción y la miniatura. Solo se consulta el enlace; tus notas nunca salen del teléfono.\n\nPuedes cambiarlo en Ajustes.</string>
     <string name="settings_title">Ajustes</string>
-    <string name="settings_support_section">Apoyar el desarrollo</string>
+    <string name="settings_support_section">Invítame a un café</string>
     <string name="settings_support_desc">MindMylo es 100 % gratuita, sin anuncios y sin conexión. El apoyo es totalmente voluntario y ayuda con futuras mejoras.</string>
-    <string name="support_pl_title">Apoyar (Polonia / PL)</string>
+    <string name="support_pl_title">Invítame a un café (Polonia / PL)</string>
     <string name="support_pl_sub">suppi.pl/filmowca · BLIK y PLN</string>
-    <string name="support_global_title">Apoyar (Global)</string>
+    <string name="support_global_title">Invítame a un café (Global)</string>
     <string name="support_global_sub">ko-fi.com/filmowca · Tarjeta y PayPal</string>
     <string name="settings_language_section">Idioma</string>
     <string name="settings_app_language">Idioma de la aplicación</string>
@@ -524,4 +524,21 @@
     <string name="link_label_reddit">Publicación de Reddit</string>
     <string name="link_label_youtube">Vídeo de YouTube</string>
     <string name="link_label_from_fmt">Enlace de %1$s</string>
+    <string name="backup_warning_title">Importante: guardado solo local — exporta copias .zip</string>
+    <string name="backup_warning_msg">Todas tus notas, grabaciones y tareas se guardan únicamente en este teléfono (sin nube). Exporta regularmente una copia de seguridad .zip (p. ej., a Google Drive) para no perder tus datos al cambiar de móvil o desinstalar la aplicación.</string>
+    <string name="settings_edge_section">Panel lateral (deslizar desde el borde)</string>
+    <string name="settings_edge_toggle">Activar panel lateral</string>
+    <string name="settings_edge_toggle_sub">Desliza desde la pestaña del borde hacia el centro para grabar voz, capturar pantalla o crear una nota sobre cualquier app.</string>
+    <string name="settings_edge_perm_needed">Requiere el permiso «Mostrar sobre otras aplicaciones» — toca aquí para permitir.</string>
+    <string name="settings_edge_side">Borde de la pantalla</string>
+    <string name="edge_side_right">Derecha</string>
+    <string name="edge_side_left">Izquierda</string>
+    <string name="settings_edge_position_fmt">Posición vertical del asa: %1$d%%</string>
+    <string name="settings_edge_transparency_fmt">Transparencia del asa: %1$d%%</string>
+    <string name="notif_ch_edge">Panel lateral flotante</string>
+    <string name="notif_edge_running">Panel lateral activo — desliza hacia dentro desde el borde</string>
+    <string name="edge_action_voice">Voz</string>
+    <string name="edge_action_screen">Pantalla</string>
+    <string name="edge_action_note">Nota</string>
+    <string name="edge_action_open">Abrir</string>
 </resources>

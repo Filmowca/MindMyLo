@@ -278,11 +278,11 @@
     <string name="link_consent_title">Charger les aperçus de liens ?</string>
     <string name="link_consent_msg">Pour décrire les liens partagés, MindMylo peut lire le titre public, la description et la miniature de la page. Seule l\'adresse du lien est consultée — vos notes restent sur le téléphone.\n\nModifiable à tout moment dans les Paramètres.</string>
     <string name="settings_title">Paramètres</string>
-    <string name="settings_support_section">Soutenir le développement</string>
+    <string name="settings_support_section">Offrez-moi un café</string>
     <string name="settings_support_desc">MindMylo est 100 % gratuite, sans publicité et hors ligne. Tout soutien est entièrement volontaire.</string>
-    <string name="support_pl_title">Soutenir (Pologne / PL)</string>
+    <string name="support_pl_title">Offrez-moi un café (Pologne / PL)</string>
     <string name="support_pl_sub">suppi.pl/filmowca · BLIK &amp; PLN</string>
-    <string name="support_global_title">Soutenir (Global)</string>
+    <string name="support_global_title">Offrez-moi un café (Global)</string>
     <string name="support_global_sub">ko-fi.com/filmowca · Carte &amp; PayPal</string>
     <string name="settings_language_section">Langue</string>
     <string name="settings_app_language">Langue de l\'application</string>
@@ -524,4 +524,21 @@
     <string name="link_label_reddit">Publication Reddit</string>
     <string name="link_label_youtube">Vidéo YouTube</string>
     <string name="link_label_from_fmt">Lien de %1$s</string>
+    <string name="backup_warning_title">Important : stockage 100 % local — sauvegardez régulièrement</string>
+    <string name="backup_warning_msg">Toutes vos notes, enregistrements et tâches sont enregistrés uniquement en local sur ce téléphone (sans cloud). Exportez régulièrement une sauvegarde .zip (par ex. sur Google Drive) afin de ne rien perdre lors d\'un changement de téléphone ou d\'une désinstallation.</string>
+    <string name="settings_edge_section">Panneau latéral (glisser depuis le bord)</string>
+    <string name="settings_edge_toggle">Activer le panneau latéral</string>
+    <string name="settings_edge_toggle_sub">Glissez depuis la poignée sur le bord vers le centre pour enregistrer la voix, capturer l\'écran ou écrire une note.</string>
+    <string name="settings_edge_perm_needed">Nécessite l\'autorisation « Superposer aux autres applications » — appuyez ici pour autoriser.</string>
+    <string name="settings_edge_side">Bord de l\'écran</string>
+    <string name="edge_side_right">Droite</string>
+    <string name="edge_side_left">Gauche</string>
+    <string name="settings_edge_position_fmt">Position verticale de la poignée : %1$d%%</string>
+    <string name="settings_edge_transparency_fmt">Transparence de la poignée : %1$d%%</string>
+    <string name="notif_ch_edge">Panneau latéral</string>
+    <string name="notif_edge_running">Panneau latéral actif — glissez vers l\'intérieur depuis le bord</string>
+    <string name="edge_action_voice">Voix</string>
+    <string name="edge_action_screen">Écran</string>
+    <string name="edge_action_note">Note</string>
+    <string name="edge_action_open">Ouvrir</string>
 </resources>

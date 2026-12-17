@@ -279,11 +279,11 @@
     <string name="link_consent_title">Fetch link previews?</string>
     <string name="link_consent_msg">To describe shared links, MindMylo can read the public page title, description and preview image. Only the link URL is requested — your notes never leave the phone. Private pages are skipped.\n\nYou can change this anytime in Settings.</string>
     <string name="settings_title">Settings</string>
-    <string name="settings_support_section">Support development</string>
+    <string name="settings_support_section">Buy me a coffee</string>
     <string name="settings_support_desc">MindMylo is 100% free, ad-free and offline. Supporting the creator is completely voluntary and helps maintain future updates.</string>
-    <string name="support_pl_title">Support (Poland / PL)</string>
+    <string name="support_pl_title">Buy me a coffee (Poland / PL)</string>
     <string name="support_pl_sub">suppi.pl/filmowca · BLIK &amp; PLN</string>
-    <string name="support_global_title">Support (Global)</string>
+    <string name="support_global_title">Buy me a coffee (Global)</string>
     <string name="support_global_sub">ko-fi.com/filmowca · Card &amp; PayPal</string>
     <string name="settings_language_section">Language &amp; region</string>
     <string name="settings_app_language">App language</string>
@@ -525,4 +525,21 @@
     <string name="link_label_reddit">Reddit post</string>
     <string name="link_label_youtube">YouTube video</string>
     <string name="link_label_from_fmt">Link from %1$s</string>
+    <string name="backup_warning_title">Important: local-only storage — back up regularly</string>
+    <string name="backup_warning_msg">All your notes, recordings and tasks are stored exclusively offline on this phone (no cloud sync). Export a .zip backup regularly (e.g. to Google Drive) so you never lose your data when switching phones or uninstalling MindMylo.</string>
+    <string name="settings_edge_section">Edge panel (swipe from screen edge)</string>
+    <string name="settings_edge_toggle">Enable edge panel</string>
+    <string name="settings_edge_toggle_sub">Swipe inward from the thin edge handle to record voice, capture screen or write a note over any app.</string>
+    <string name="settings_edge_perm_needed">Requires \"Display over other apps\" permission — tap here to grant.</string>
+    <string name="settings_edge_side">Screen edge</string>
+    <string name="edge_side_right">Right</string>
+    <string name="edge_side_left">Left</string>
+    <string name="settings_edge_position_fmt">Vertical handle position: %1$d%%</string>
+    <string name="settings_edge_transparency_fmt">Handle transparency: %1$d%%</string>
+    <string name="notif_ch_edge">Edge panel overlay</string>
+    <string name="notif_edge_running">Edge panel active — swipe inward from the screen edge</string>
+    <string name="edge_action_voice">Voice</string>
+    <string name="edge_action_screen">Screen</string>
+    <string name="edge_action_note">Note</string>
+    <string name="edge_action_open">Open</string>
 </resources>

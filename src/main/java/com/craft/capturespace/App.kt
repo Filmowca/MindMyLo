@@ -29,6 +29,7 @@ class App : Application() {
         repo = Repo(this)
         Notifications.createChannels(this)
         if (settings.notificationShortcut) Notifications.showShortcut(this)
+        com.craft.capturespace.shortcuts.EdgePanelService.sync(this)
         scope.launch {
             repo.purgeTrash()
             com.craft.capturespace.ai.Models.refreshNow(this@App) // size + SHA-256 check before any use

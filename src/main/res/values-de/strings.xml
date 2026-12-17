@@ -278,11 +278,11 @@
     <string name="link_consent_title">Link-Vorschauen laden?</string>
     <string name="link_consent_msg">Um geteilte Links zu beschreiben, kann MindMylo den öffentlichen Seitentitel, die Beschreibung und das Vorschaubild laden. Es wird nur die Link-Adresse abgefragt — deine Notizen verlassen das Gerät nie.\n\nJederzeit in den Einstellungen änderbar.</string>
     <string name="settings_title">Einstellungen</string>
-    <string name="settings_support_section">Entwicklung unterstützen</string>
+    <string name="settings_support_section">Spendier mir einen Kaffee</string>
     <string name="settings_support_desc">MindMylo ist zu 100 % kostenlos, werbefrei und offline nutzbar. Eine Unterstützung ist vollkommen freiwillig.</string>
-    <string name="support_pl_title">Unterstützen (Polen / PL)</string>
+    <string name="support_pl_title">Spendier mir einen Kaffee (Polen / PL)</string>
     <string name="support_pl_sub">suppi.pl/filmowca · BLIK &amp; PLN</string>
-    <string name="support_global_title">Unterstützen (Global)</string>
+    <string name="support_global_title">Spendier mir einen Kaffee (Global)</string>
     <string name="support_global_sub">ko-fi.com/filmowca · Karte &amp; PayPal</string>
     <string name="settings_language_section">Sprache</string>
     <string name="settings_app_language">App-Sprache</string>
@@ -524,4 +524,21 @@
     <string name="link_label_reddit">Reddit-Beitrag</string>
     <string name="link_label_youtube">YouTube-Video</string>
     <string name="link_label_from_fmt">Link von %1$s</string>
+    <string name="backup_warning_title">Wichtig: Nur lokale Speicherung — regelmäßig sichern</string>
+    <string name="backup_warning_msg">Alle Notizen, Aufnahmen und Aufgaben werden ausschließlich lokal auf diesem Telefon gespeichert (keine Cloud). Exportiere regelmäßig ein .zip-Backup (z. B. auf Google Drive), damit bei einem Telefonwechsel oder einer Deinstallation keine Daten verloren gehen.</string>
+    <string name="settings_edge_section">Seitenpaneel (vom Bildschirmrand wischen)</string>
+    <string name="settings_edge_toggle">Seitenpaneel aktivieren</string>
+    <string name="settings_edge_toggle_sub">Wische vom schmalen Griff am Rand nach innen, um aus jeder App Sprache, Bildschirm oder Notizen zu erfassen.</string>
+    <string name="settings_edge_perm_needed">Erfordert die Berechtigung „Über anderen Apps einblenden“ — hier tippen zum Erlauben.</string>
+    <string name="settings_edge_side">Bildschirmrand</string>
+    <string name="edge_side_right">Rechts</string>
+    <string name="edge_side_left">Links</string>
+    <string name="settings_edge_position_fmt">Vertikale Griffposition: %1$d%%</string>
+    <string name="settings_edge_transparency_fmt">Transparenz des Griffs: %1$d%%</string>
+    <string name="notif_ch_edge">Seitenpaneel-Overlay</string>
+    <string name="notif_edge_running">Seitenpaneel aktiv — vom Bildschirmrand nach innen wischen</string>
+    <string name="edge_action_voice">Sprache</string>
+    <string name="edge_action_screen">Bildschirm</string>
+    <string name="edge_action_note">Notiz</string>
+    <string name="edge_action_open">Öffnen</string>
 </resources>

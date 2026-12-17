@@ -25,9 +25,11 @@ object Notifications {
     const val CH_SHORTCUT = "shortcut"
     const val CH_RECORD = "recording"
     const val CH_DOWNLOAD = "model_download"
+    const val CH_EDGE = "edge_panel"
     private const val ID_SHORTCUT = 1
     const val ID_RECORD = 2
     const val ID_DOWNLOAD = 3
+    const val ID_EDGE = 4
 
     fun createChannels(ctx: Context) {
         if (Build.VERSION.SDK_INT < 26) return
@@ -37,6 +39,9 @@ object Notifications {
         nm.createNotificationChannel(NotificationChannel(CH_SHORTCUT, AppLocale.string(ctx, R.string.notif_ch_shortcut), NotificationManager.IMPORTANCE_LOW))
         nm.createNotificationChannel(NotificationChannel(CH_RECORD, AppLocale.string(ctx, R.string.notif_ch_record), NotificationManager.IMPORTANCE_LOW))
         nm.createNotificationChannel(NotificationChannel(CH_DOWNLOAD, AppLocale.string(ctx, R.string.notif_ch_download), NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel(CH_EDGE, AppLocale.string(ctx, R.string.notif_ch_edge), NotificationManager.IMPORTANCE_MIN).apply {
+            setShowBadge(false)
+        })
     }
 
     fun canPost(ctx: Context): Boolean =
@@ -90,6 +95,21 @@ object Notifications {
 
     fun hideShortcut(ctx: Context) =
         ctx.getSystemService(NotificationManager::class.java).cancel(ID_SHORTCUT)
+
+    fun edgePanelNotification(ctx: Context): Notification {
+        val openApp = PendingIntent.getActivity(
+            ctx, 40,
+            Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        return builder(ctx, CH_EDGE)
+            .setContentTitle(ctx.getString(R.string.app_name))
+            .setContentText(AppLocale.string(ctx, R.string.notif_edge_running))
+            .setContentIntent(openApp)
+            .setOngoing(true)
+            .setShowWhen(false)
+            .build()
+    }
 
     fun reminder(ctx: Context, item: PlanItem) {
         if (!canPost(ctx)) return
@@ -163,6 +183,7 @@ class ReminderReceiver : BroadcastReceiver() {
             Intent.ACTION_BOOT_COMPLETED -> {
                 Reminders.rescheduleAll(ctx)
                 if (app.settings.notificationShortcut) Notifications.showShortcut(ctx)
+                com.craft.capturespace.shortcuts.EdgePanelService.sync(ctx)
             }
             ACTION_REMIND -> app.repo.item(intent.getLongExtra("item", -1))?.let {
                 if (!it.done) Notifications.reminder(ctx, it)

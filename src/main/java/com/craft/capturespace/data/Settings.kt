@@ -83,6 +83,22 @@ class Settings(ctx: Context) {
     var floatingButton: Boolean
         get() = bool("floating", false)
         set(v) = put("floating", v)
+    /** Samsung-style swipe-from-edge overlay panel using SYSTEM_ALERT_WINDOW. */
+    var edgePanel: Boolean
+        get() = bool("edge_panel", false)
+        set(v) = put("edge_panel", v)
+    /** Screen edge for the swipe handle: "right" (default) or "left". */
+    var edgeSide: String
+        get() = str("edge_side", "right")
+        set(v) = put("edge_side", v)
+    /** Vertical handle position along screen height (10..90%, default 45%). */
+    var edgePositionPercent: Int
+        get() = prefs.getInt("edge_pos_pct", 45).coerceIn(10, 90)
+        set(v) = prefs.edit().putInt("edge_pos_pct", v.coerceIn(10, 90)).apply()
+    /** Handle transparency percentage (0..80%, default 35% transparent = 65% opacity). */
+    var edgeTransparency: Int
+        get() = prefs.getInt("edge_transparency", 35).coerceIn(0, 80)
+        set(v) = prefs.edit().putInt("edge_transparency", v.coerceIn(0, 80)).apply()
     var notificationShortcut: Boolean
         get() = bool("notification_shortcut", false)
         set(v) = put("notification_shortcut", v)

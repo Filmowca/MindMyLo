@@ -278,11 +278,11 @@
     <string name="link_consent_title">Pobierać podglądy linków?</string>
     <string name="link_consent_msg">Aby lepiej opisywać udostępniane linki, MindMylo może odczytywać publiczny tytuł strony, opis oraz miniaturę. Wysyłane jest wyłącznie żądanie pod adres linku — Twoje notatki nigdy nie opuszczają telefonu. Treści prywatne są pomijane.\n\nMożesz to zmienić w Ustawieniach.</string>
     <string name="settings_title">Ustawienia</string>
-    <string name="settings_support_section">Wesprzyj rozwój projektu</string>
+    <string name="settings_support_section">Kup mi kawę</string>
     <string name="settings_support_desc">MindMylo jest w 100% darmowe, bez reklam i działa offline. Wsparcie autora jest całkowicie dobrowolne i pomaga rozwijać kolejne aktualizacje.</string>
-    <string name="support_pl_title">Wesprzyj (Polska / PL)</string>
+    <string name="support_pl_title">Kup mi kawę (Polska / PL)</string>
     <string name="support_pl_sub">suppi.pl/filmowca · BLIK i szybkie płatności</string>
-    <string name="support_global_title">Wesprzyj (Globalnie)</string>
+    <string name="support_global_title">Kup mi kawę (Globalnie)</string>
     <string name="support_global_sub">ko-fi.com/filmowca · Karta i PayPal</string>
     <string name="settings_language_section">Język aplikacji i AI</string>
     <string name="settings_app_language">Język aplikacji</string>
@@ -524,4 +524,21 @@
     <string name="link_label_reddit">Wpis z Reddita</string>
     <string name="link_label_youtube">Wideo z YouTube</string>
     <string name="link_label_from_fmt">Link z %1$s</string>
+    <string name="backup_warning_title">Ważne: dane tylko w telefonie — rób regularnie kopię .zip</string>
+    <string name="backup_warning_msg">Wszystkie Twoje notatki, nagrania i zadania są zapisywane wyłącznie lokalnie w pamięci tego telefonu (bez chmury). Regularnie eksportuj kopię zapasową do pliku .zip (np. na Dysk Google), aby nie stracić danych przy zmianie telefonu lub odinstalowaniu aplikacji.</string>
+    <string name="settings_edge_section">Panel boczny (wysuwany gestem od krawędzi)</string>
+    <string name="settings_edge_toggle">Włącz panel boczny</string>
+    <string name="settings_edge_toggle_sub">Przesuń palcem od cienkiego uchwytu na krawędzi do środka ekranu, aby nagrać głos, zrobić zrzut ekranu lub dodać notatkę w dowolnej aplikacji.</string>
+    <string name="settings_edge_perm_needed">Wymaga uprawnienia „Wyświetlanie nad innymi aplikacjami” — dotknij tutaj, aby zezwolić.</string>
+    <string name="settings_edge_side">Krawędź ekranu</string>
+    <string name="edge_side_right">Prawa</string>
+    <string name="edge_side_left">Lewa</string>
+    <string name="settings_edge_position_fmt">Pozycja pionowa uchwytu: %1$d%%</string>
+    <string name="settings_edge_transparency_fmt">Przezroczystość uchwytu: %1$d%%</string>
+    <string name="notif_ch_edge">Panel boczny na krawędzi</string>
+    <string name="notif_edge_running">Panel boczny aktywny — przesuń palcem od krawędzi ekranu</string>
+    <string name="edge_action_voice">Głos</string>
+    <string name="edge_action_screen">Ekran</string>
+    <string name="edge_action_note">Notatka</string>
+    <string name="edge_action_open">Otwórz</string>
 </resources>

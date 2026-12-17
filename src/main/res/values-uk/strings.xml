@@ -278,11 +278,11 @@
     <string name="link_consent_title">Завантажувати перегляди посилань?</string>
     <string name="link_consent_msg">Щоб описувати поширені посилання, MindMylo може зчитувати публічний заголовок, опис і мініатюру сторінки. Запитується лише адреса посилання — ваші нотатки не залишають телефон.\n\nЦе можна змінити в Налаштуваннях.</string>
     <string name="settings_title">Налаштування</string>
-    <string name="settings_support_section">Підтримати розробку</string>
+    <string name="settings_support_section">Пригости мене кавою</string>
     <string name="settings_support_desc">MindMylo на 100% безкоштовний, без реклами та працює офлайн. Підтримка автора є цілком добровільною.</string>
-    <string name="support_pl_title">Підтримати (Польща / PL)</string>
+    <string name="support_pl_title">Пригости мене кавою (Польща / PL)</string>
     <string name="support_pl_sub">suppi.pl/filmowca · BLIK та PLN</string>
-    <string name="support_global_title">Підтримати (Глобально)</string>
+    <string name="support_global_title">Пригости мене кавою (Глобально)</string>
     <string name="support_global_sub">ko-fi.com/filmowca · Картка та PayPal</string>
     <string name="settings_language_section">Мова додатка та ШІ</string>
     <string name="settings_app_language">Мова додатка</string>
@@ -524,4 +524,21 @@
     <string name="link_label_reddit">Допис із Reddit</string>
     <string name="link_label_youtube">Відео з YouTube</string>
     <string name="link_label_from_fmt">Посилання з %1$s</string>
+    <string name="backup_warning_title">Важливо: дані лише на телефоні — регулярно робіть копію .zip</string>
+    <string name="backup_warning_msg">Усі ваші нотатки, записи та завдання зберігаються виключно локально на цьому телефоні (без хмари). Регулярно експортуйте резервну копію у файл .zip (наприклад, на Google Диск), щоб не втратити дані під час зміни телефону або видалення додатка.</string>
+    <string name="settings_edge_section">Бічна панель (жест від краю екрана)</string>
+    <string name="settings_edge_toggle">Увімкнути бічну панель</string>
+    <string name="settings_edge_toggle_sub">Проведіть пальцем від тонкої ручки на краю до центру екрана, щоб записати голос, зробити знімок екрана або нотатку поверх будь-якого додатка.</string>
+    <string name="settings_edge_perm_needed">Потрібен дозвіл «Відображення поверх інших додатків» — натисніть тут, щоб дозволити.</string>
+    <string name="settings_edge_side">Край екрана</string>
+    <string name="edge_side_right">Правий</string>
+    <string name="edge_side_left">Лівий</string>
+    <string name="settings_edge_position_fmt">Вертикальна позиція ручки: %1$d%%</string>
+    <string name="settings_edge_transparency_fmt">Прозорість ручки: %1$d%%</string>
+    <string name="notif_ch_edge">Бічна панель</string>
+    <string name="notif_edge_running">Бічна панель активна — проведіть від краю екрана</string>
+    <string name="edge_action_voice">Голос</string>
+    <string name="edge_action_screen">Екран</string>
+    <string name="edge_action_note">Нотатка</string>
+    <string name="edge_action_open">Відкрити</string>
 </resources>

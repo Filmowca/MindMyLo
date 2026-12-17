@@ -38,6 +38,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -85,7 +86,7 @@ fun <T> repoState(vararg keys: Any?, load: (Repo) -> T): State<T?> {
 
 // ---------- ikony wektorowe ----------
 
-enum class Ico { Mic, Camera, Image, Note, Screen, Stop, Pause, Play, Flag, Back, Search, Gear, More, Plus, Check, Trash, Share, Close, Calendar, Folder, Sparkle, Restore, Edit }
+enum class Ico { Mic, Camera, Image, Note, Screen, Stop, Pause, Play, Flag, Back, Search, Gear, More, Plus, Check, Trash, Share, Close, Calendar, Folder, Sparkle, Restore, Edit, Coffee, Warning }
 
 @Composable
 fun Icon(kind: Ico, tint: Color = MaterialTheme.colorScheme.onSurface, size: Dp = 22.dp, modifier: Modifier = Modifier) {
@@ -189,6 +190,24 @@ private fun DrawScope.drawIco(k: Ico, c: Color) {
             line(0.2f, 0.28f, 0.2f, 0.46f); line(0.2f, 0.46f, 0.37f, 0.42f)
         }
         Ico.Edit -> { line(0.22f, 0.78f, 0.7f, 0.3f); line(0.62f, 0.22f, 0.78f, 0.38f); line(0.22f, 0.78f, 0.2f, 0.82f) }
+        Ico.Coffee -> {
+            drawRoundRect(c, Offset(0.15f * w, 0.36f * w), Size(0.52f * w, 0.40f * w), CornerRadius(0.12f * w), style = st)
+            drawArc(c, -90f, 180f, false, Offset(0.57f * w, 0.42f * w), Size(0.25f * w, 0.24f * w), style = st)
+            line(0.12f, 0.86f, 0.74f, 0.86f)
+            line(0.32f, 0.14f, 0.32f, 0.25f)
+            line(0.50f, 0.14f, 0.50f, 0.25f)
+        }
+        Ico.Warning -> {
+            val tri = androidx.compose.ui.graphics.Path().apply {
+                moveTo(0.50f * w, 0.14f * w)
+                lineTo(0.88f * w, 0.83f * w)
+                lineTo(0.12f * w, 0.83f * w)
+                close()
+            }
+            drawPath(tri, c, style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            line(0.50f, 0.39f, 0.50f, 0.59f)
+            drawCircle(c, 0.055f * w, Offset(0.50f * w, 0.71f * w))
+        }
     }
 }
 
