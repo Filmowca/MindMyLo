@@ -26,10 +26,12 @@ object Notifications {
     const val CH_RECORD = "recording"
     const val CH_DOWNLOAD = "model_download"
     const val CH_EDGE = "edge_panel"
+    const val CH_BACKUP = "backup_reminder"
     private const val ID_SHORTCUT = 1
     const val ID_RECORD = 2
     const val ID_DOWNLOAD = 3
     const val ID_EDGE = 4
+    private const val ID_BACKUP_REMINDER = 5
 
     fun createChannels(ctx: Context) {
         if (Build.VERSION.SDK_INT < 26) return
@@ -42,6 +44,7 @@ object Notifications {
         nm.createNotificationChannel(NotificationChannel(CH_EDGE, AppLocale.string(ctx, R.string.notif_ch_edge), NotificationManager.IMPORTANCE_MIN).apply {
             setShowBadge(false)
         })
+        nm.createNotificationChannel(NotificationChannel(CH_BACKUP, AppLocale.string(ctx, R.string.notif_ch_backup), NotificationManager.IMPORTANCE_DEFAULT))
     }
 
     fun canPost(ctx: Context): Boolean =
@@ -109,6 +112,28 @@ object Notifications {
             .setOngoing(true)
             .setShowWhen(false)
             .build()
+    }
+
+    /** Quarterly (90-day) local reminder to export a `.zip` backup; tapping opens Settings -> Backup section. */
+    fun backupReminder(ctx: Context) {
+        if (!canPost(ctx)) return
+        val openBackupPi = PendingIntent.getActivity(
+            ctx,
+            55,
+            Intent(ctx, MainActivity::class.java)
+                .putExtra("open", "backup")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val body = AppLocale.string(ctx, R.string.notif_backup_reminder_body)
+        val n = builder(ctx, CH_BACKUP)
+            .setContentTitle(AppLocale.string(ctx, R.string.notif_backup_reminder_title))
+            .setContentText(body)
+            .setStyle(Notification.BigTextStyle().bigText(body))
+            .setContentIntent(openBackupPi)
+            .setAutoCancel(true)
+            .build()
+        ctx.getSystemService(NotificationManager::class.java).notify(ID_BACKUP_REMINDER, n)
     }
 
     fun reminder(ctx: Context, item: PlanItem) {
@@ -192,6 +217,7 @@ class ReminderReceiver : BroadcastReceiver() {
                 val id = intent.getLongExtra("item", -1)
                 app.repo.item(id)?.let { app.repo.updateItem(it.copy(done = true)) }
                 ctx.getSystemService(NotificationManager::class.java).cancel(5000 + id.toInt())
+                com.craft.capturespace.widget.MindMyloWidgetProvider.refreshAll(ctx)
             }
         }
     }

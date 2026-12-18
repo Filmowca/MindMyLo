@@ -78,6 +78,12 @@ object Meta {
             o.str("author"), o.str("kind"), o.str("image"), o.str("message"), o.optLong("fetched_at"))
     }
 
+    fun isMeeting(json: String?): Boolean =
+        parse(json)?.optJSONObject("meeting")?.optBoolean("active") == true
+
+    fun meetingJson(): String =
+        JSONObject().put("meeting", JSONObject().put("active", true)).toString()
+
     fun of(doc: Doc): String = JSONObject().put("doc", JSONObject().apply {
         doc.name?.let { put("name", it) }; put("kind", doc.kind); put("label", doc.label)
         doc.pages?.let { put("pages", it) }; put("unit", doc.unit); doc.title?.let { put("title", it) }; doc.cover?.let { put("cover", it) }

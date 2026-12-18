@@ -13,46 +13,44 @@ import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.RectF
-import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.provider.Settings as AndroidSettings
-import android.text.TextUtils
-import android.util.TypedValue
 import android.view.Gravity
-import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewConfiguration
-import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
-import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.TextView
 import androidx.compose.ui.graphics.toArgb
 import com.craft.capturespace.App
 import com.craft.capturespace.AppLocale
 import com.craft.capturespace.R
 import com.craft.capturespace.capture.CaptureActivity
 import com.craft.capturespace.data.Notifications
-import com.craft.capturespace.ui.MainActivity
 import com.craft.capturespace.ui.resolveColorScheme
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
 
 /**
- * Samsung Edge Panel–inspired swipe-from-edge overlay powered by SYSTEM_ALERT_WINDOW.
+ * Radial / Pie Edge Menu overlay service (SYSTEM_ALERT_WINDOW).
  *
- * - Displays a subtle, translucent capsule handle glued to the right (default) or left screen edge.
- * - Excludes the handle's touch region (144 dp <= Android's 200 dp limit) from Android's system Back
- *   gesture via [View.setSystemGestureExclusionRects].
- * - Opens ONLY on an inward horizontal swipe (threshold 28 dp), never on an accidental tap.
- * - Slides out a vertical Material You quick-action drawer (Voice note, Screenshot, Quick note, Open MindMylo).
+ * - Thin translucent handle glued to the right (default) or left screen edge, with
+ *   [View.setSystemGestureExclusionRects] (144 dp <= 200 dp Android limit) so it never collides
+ *   with Android's system Back gesture.
+ * - Operated in ONE continuous motion (Swipe & Release, zero clicking):
+ *   touch handle -> slide inward onto a pie sector (visual highlight + subtle haptic tick) ->
+ *   lift finger to immediately trigger that sector's assigned action ("voice", "screen", "note", "camera").
+ *   Lifting finger back on the screen edge, inside the inner hub, or far outside cancels cleanly.
  */
 class EdgePanelService : Service(), SharedPreferences.OnSharedPreferenceChangeListener {
 
@@ -62,7 +60,7 @@ class EdgePanelService : Service(), SharedPreferences.OnSharedPreferenceChangeLi
 
     private var handleView: EdgeHandleView? = null
     private var handleParams: WindowManager.LayoutParams? = null
-    private var drawerView: EdgeDrawerOverlay? = null
+    private var pieView: RadialPieOverlayView? = null
     private var activeAnimator: ValueAnimator? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -94,7 +92,7 @@ class EdgePanelService : Service(), SharedPreferences.OnSharedPreferenceChangeLi
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         handler.post {
-            if (drawerView != null) closeDrawerImmediate()
+            closePieImmediate()
             updateHandleLayoutAndAppearance()
         }
     }
@@ -109,7 +107,8 @@ class EdgePanelService : Service(), SharedPreferences.OnSharedPreferenceChangeLi
                     ensureHandle()
                 }
             }
-            "edge_side", "edge_pos_pct", "edge_transparency", "theme", "dynamic_colors", "app_language" -> handler.post {
+            "edge_side", "edge_pos_pct", "edge_transparency", "edge_pie_actions", "edge_pie_order",
+            "theme", "dynamic_colors", "app_language" -> handler.post {
                 updateHandleLayoutAndAppearance()
             }
         }
@@ -196,25 +195,28 @@ class EdgePanelService : Service(), SharedPreferences.OnSharedPreferenceChangeLi
     }
 
     private fun removeAllOverlays() {
-        closeDrawerImmediate()
+        closePieImmediate()
         handleView?.let { v -> runCatching { wm.removeView(v) } }
         handleView = null
         handleParams = null
     }
 
-    // ---------- Expand / Collapse Drawer ----------
+    // ---------- Show / Update / Dismiss Radial Pie Menu ----------
 
-    private fun openDrawer() {
-        if (drawerView != null || !AndroidSettings.canDrawOverlays(this)) return
+    private fun showPieAt(rawAnchorY: Float) {
+        if (pieView != null || !AndroidSettings.canDrawOverlays(this)) return
         activeAnimator?.cancel()
-        handleView?.visibility = View.INVISIBLE
-
-        val overlay = EdgeDrawerOverlay(this)
+        val actions = settings.enabledEdgeActions()
+        val overlay = RadialPieOverlayView(this, actions, rawAnchorY)
+        // Non-touchable & non-focusable so the ongoing single-finger gesture on EdgeHandleView
+        // continues receiving every ACTION_MOVE and ACTION_UP seamlessly without breaking pointer stream!
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.LEFT
@@ -224,95 +226,94 @@ class EdgePanelService : Service(), SharedPreferences.OnSharedPreferenceChangeLi
         }
         runCatching {
             wm.addView(overlay, lp)
-            drawerView = overlay
+            pieView = overlay
+            handleView?.alpha = 0f
             overlay.animateOpen()
-        }.onFailure {
-            handleView?.visibility = View.VISIBLE
         }
     }
 
-    private fun closeDrawer(afterClose: (() -> Unit)? = null) {
-        val overlay = drawerView
+    private fun dismissPieAndRun(actionId: String?) {
+        val overlay = pieView
         if (overlay == null) {
-            handleView?.visibility = View.VISIBLE
-            afterClose?.invoke()
+            handleView?.alpha = 1f
+            if (actionId != null) executeAction(actionId)
             return
         }
         overlay.animateClose {
-            closeDrawerImmediate()
-            if (afterClose != null) {
-                afterClose.invoke()
+            closePieImmediate()
+            if (actionId != null) {
+                executeAction(actionId)
             } else {
-                handleView?.visibility = View.VISIBLE
+                handleView?.alpha = 1f
             }
         }
     }
 
-    private fun closeDrawerImmediate() {
+    private fun closePieImmediate() {
         activeAnimator?.cancel()
         activeAnimator = null
-        drawerView?.let { v -> runCatching { wm.removeView(v) } }
-        drawerView = null
+        pieView?.let { v -> runCatching { wm.removeView(v) } }
+        pieView = null
+        handleView?.alpha = 1f
     }
 
-    // ---------- Quick Actions ----------
+    // ---------- Execute Selected Sector Action ----------
 
-    private fun triggerVoiceCapture() {
-        closeDrawer {
-            handleView?.visibility = View.VISIBLE
-            startActivity(
-                Intent(this, CaptureActivity::class.java)
-                    .setAction(CaptureActivity.ACTION)
-                    .putExtra("mode", "voice")
-                    .putExtra(CaptureActivity.EXTRA_HAPTIC, "edge-voice")
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            )
-        }
-    }
-
-    private fun triggerScreenCapture() {
-        closeDrawer {
-            val ks = KeyService.instance
-            if (ks != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                // Keep edge handle hidden briefly so it never appears inside the captured screenshot.
-                handleView?.visibility = View.INVISIBLE
-                ks.captureScreen(180L)
-                handler.postDelayed({ handleView?.visibility = View.VISIBLE }, 750L)
-            } else {
-                handleView?.visibility = View.VISIBLE
+    private fun executeAction(actionId: String) {
+        when (actionId) {
+            "voice" -> {
+                handleView?.alpha = 1f
+                Haptics.shortcut(this, "pie-voice")
                 startActivity(
                     Intent(this, CaptureActivity::class.java)
                         .setAction(CaptureActivity.ACTION)
-                        .putExtra("mode", "screenshot")
+                        .putExtra("mode", "voice")
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
             }
+            "screen" -> {
+                Haptics.shortcut(this, "pie-screen")
+                val ks = KeyService.instance
+                if (ks != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    handleView?.visibility = View.INVISIBLE
+                    handleView?.alpha = 1f
+                    ks.captureScreen(180L)
+                    handler.postDelayed({ handleView?.visibility = View.VISIBLE }, 780L)
+                } else {
+                    handleView?.alpha = 1f
+                    startActivity(
+                        Intent(this, CaptureActivity::class.java)
+                            .setAction(CaptureActivity.ACTION)
+                            .putExtra("mode", "screenshot")
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }
+            }
+            "note" -> {
+                handleView?.alpha = 1f
+                Haptics.shortcut(this, "pie-note")
+                startActivity(
+                    Intent(this, CaptureActivity::class.java)
+                        .setAction(CaptureActivity.ACTION)
+                        .putExtra("mode", "note")
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+            "camera" -> {
+                handleView?.alpha = 1f
+                Haptics.shortcut(this, "pie-camera")
+                startActivity(
+                    Intent(this, CaptureActivity::class.java)
+                        .setAction(CaptureActivity.ACTION)
+                        .putExtra("mode", "photo")
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+            else -> handleView?.alpha = 1f
         }
     }
 
-    private fun triggerQuickNote() {
-        closeDrawer {
-            handleView?.visibility = View.VISIBLE
-            startActivity(
-                Intent(this, CaptureActivity::class.java)
-                    .setAction(CaptureActivity.ACTION)
-                    .putExtra("mode", "note")
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            )
-        }
-    }
-
-    private fun triggerOpenApp() {
-        closeDrawer {
-            handleView?.visibility = View.VISIBLE
-            startActivity(
-                Intent(this, MainActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            )
-        }
-    }
-
-    // ---------- 1. Thin Edge Handle View (Swipe-only + System Gesture Exclusion <= 200dp) ----------
+    // ---------- 1. Edge Handle View (Continuous Swipe-and-Release + System Gesture Exclusion <= 200dp) ----------
 
     @SuppressLint("ClickableViewAccessibility")
     private inner class EdgeHandleView(ctx: Context) : View(ctx) {
@@ -326,7 +327,7 @@ class EdgePanelService : Service(), SharedPreferences.OnSharedPreferenceChangeLi
 
         private var downRawX = 0f
         private var downRawY = 0f
-        private var swiped = false
+        private var pieOpened = false
         private var pressing = false
 
         init {
@@ -345,7 +346,6 @@ class EdgePanelService : Service(), SharedPreferences.OnSharedPreferenceChangeLi
 
         private fun applyGestureExclusion(w: Int, h: Int) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && w > 0 && h > 0) {
-                // Clamp height strictly <= 200dp Android system exclusion limit (HANDLE_HEIGHT_DP = 144dp).
                 val clampedH = h.coerceAtMost(dp(196f))
                 exclusionRect.set(0, 0, w, clampedH)
                 systemGestureExclusionRects = listOf(exclusionRect)
@@ -370,13 +370,10 @@ class EdgePanelService : Service(), SharedPreferences.OnSharedPreferenceChangeLi
             }
 
             val opacityFraction = ((100 - settings.edgeTransparency.coerceIn(0, 80)).coerceIn(20, 100)) / 100f
-            val effectiveAlpha = (if (pressing) (opacityFraction + 0.2f).coerceAtMost(1f) else opacityFraction)
+            val effectiveAlpha = if (pressing) (opacityFraction + 0.2f).coerceAtMost(1f) else opacityFraction
 
-            val baseColor = cs.primary.toArgb()
-            val outlineColor = cs.onPrimary.toArgb()
-
-            fillPaint.color = withAlpha(baseColor, (effectiveAlpha * 235f).toInt())
-            borderPaint.color = withAlpha(outlineColor, (effectiveAlpha * 130f).toInt())
+            fillPaint.color = withAlpha(cs.primary.toArgb(), (effectiveAlpha * 235f).toInt())
+            borderPaint.color = withAlpha(cs.onPrimary.toArgb(), (effectiveAlpha * 130f).toInt())
 
             val radius = dpF(6f)
             canvas.drawRoundRect(pillRect, radius, radius, fillPaint)
@@ -388,28 +385,40 @@ class EdgePanelService : Service(), SharedPreferences.OnSharedPreferenceChangeLi
                 MotionEvent.ACTION_DOWN -> {
                     downRawX = ev.rawX
                     downRawY = ev.rawY
-                    swiped = false
+                    pieOpened = false
                     pressing = true
                     invalidate()
                     return true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    if (!swiped) {
-                        val inwardDx = if (isRightEdge()) (downRawX - ev.rawX) else (ev.rawX - downRawX)
-                        val absDy = abs(ev.rawY - downRawY)
-                        if (inwardDx >= dpF(SWIPE_THRESHOLD_DP) && inwardDx >= absDy * 0.75f) {
-                            swiped = true
-                            pressing = false
-                            invalidate()
-                            Haptics.shortcut(this@EdgePanelService, "edge-swipe")
-                            openDrawer()
-                        }
+                    val inwardDx = if (isRightEdge()) (downRawX - ev.rawX) else (ev.rawX - downRawX)
+                    val absDy = abs(ev.rawY - downRawY)
+                    if (!pieOpened && inwardDx >= dpF(SWIPE_OPEN_THRESHOLD_DP) && inwardDx >= absDy * 0.7f) {
+                        pieOpened = true
+                        Haptics.shortcut(this@EdgePanelService, "edge-pie-open")
+                        showPieAt(downRawY)
+                    }
+                    if (pieOpened) {
+                        pieView?.updatePointer(ev.rawX, ev.rawY)
                     }
                     return true
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                MotionEvent.ACTION_UP -> {
                     pressing = false
                     invalidate()
+                    if (pieOpened) {
+                        pieView?.updatePointer(ev.rawX, ev.rawY)
+                        val chosen = pieView?.selectedActionId()
+                        pieOpened = false
+                        dismissPieAndRun(chosen)
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    pressing = false
+                    pieOpened = false
+                    invalidate()
+                    dismissPieAndRun(null)
                     return true
                 }
             }
@@ -417,352 +426,269 @@ class EdgePanelService : Service(), SharedPreferences.OnSharedPreferenceChangeLi
         }
     }
 
-    // ---------- 2. Sliding Material You Quick-Action Drawer ----------
+    // ---------- 2. Material You Radial / Semicircular Pie Menu View ----------
 
-    @SuppressLint("ClickableViewAccessibility")
-    private inner class EdgeDrawerOverlay(ctx: Context) : FrameLayout(ctx) {
+    private inner class RadialPieOverlayView(
+        ctx: Context,
+        private val actions: List<String>,
+        rawTouchY: Float,
+    ) : View(ctx) {
         private val rightEdge = isRightEdge()
         private val cs = resolveColorScheme(ctx, settings.theme, settings.dynamicColors)
-        private val touchSlop = ViewConfiguration.get(ctx).scaledTouchSlop
-        private val cardContainer: LinearLayout
-        private val cardWidthPx = dp(96f)
-        private val edgeInsetPx = dp(10f)
-        private val hiddenOffsetPx: Float
-            get() = (cardWidthPx + edgeInsetPx + dp(16f)) * (if (rightEdge) 1f else -1f)
+        private val screenSize = screenBounds()
+        private val innerRadius = dpF(44f)
+        private val outerRadius = dpF(146f)
+        private val expandedOuterRadius = dpF(160f)
+        private val maxCaptureRadius = dpF(230f)
 
-        private var scrimProgress = 0f
-        private var startRawX = 0f
-        private var startRawY = 0f
-        private var draggingBack = false
+        private val centerX: Float = if (rightEdge) screenSize.first.toFloat() else 0f
+        private val centerY: Float = rawTouchY.coerceIn(
+            expandedOuterRadius + dpF(56f),
+            (screenSize.second - expandedOuterRadius - dpF(44f)).coerceAtLeast(expandedOuterRadius + dpF(56f)),
+        )
+
+        private val wedgePath = Path()
+        private val outerRect = RectF()
+        private val innerRect = RectF()
+        private val iconRect = RectF()
+        private val pillRect = RectF()
+
+        private val wedgeFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val wedgeBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = dpF(1.3f)
+        }
+        private val hubPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val iconStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        private val iconFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            textSize = dpF(11f)
+            isFakeBoldText = true
+        }
+        private val tooltipTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            textSize = dpF(13f)
+            isFakeBoldText = true
+        }
+
+        private var openProgress = 0f
+        private var hoveredIndex = -1
         private var closing = false
 
-        init {
-            isFocusable = true
-            isFocusableInTouchMode = true
+        fun selectedActionId(): String? = actions.getOrNull(hoveredIndex)
 
-            val (_, screenH) = screenBounds()
-            cardContainer = LinearLayout(ctx).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER_HORIZONTAL
-                val padH = dp(10f)
-                val padV = dp(14f)
-                setPadding(padH, padV, padH, padV)
-                elevation = dpF(12f)
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dpF(26f)
-                    setColor(withAlpha(cs.surfaceContainerHigh.toArgb(), 240))
-                    setStroke(dp(1f), withAlpha(cs.outlineVariant.toArgb(), 155))
-                }
+        fun updatePointer(rawX: Float, rawY: Float) {
+            val dxInward = if (rightEdge) (centerX - rawX) else (rawX - centerX)
+            val dy = rawY - centerY
+            val dist = hypot(dxInward.coerceAtLeast(0f), dy)
+
+            val nextHover = if (actions.isEmpty() || dxInward < dpF(18f) || dist < innerRadius || dist > maxCaptureRadius) {
+                -1
+            } else {
+                // Angle from -90 deg (top) to +90 deg (bottom)
+                val angleDeg = (atan2(dy.toDouble(), dxInward.coerceAtLeast(0.001f).toDouble()) * 180.0 / PI).toFloat()
+                val normalized = ((angleDeg + 90f) / 180f).coerceIn(0f, 0.9999f)
+                (normalized * actions.size).toInt().coerceIn(0, actions.lastIndex)
             }
 
-            // Title badge at top of panel
-            val header = TextView(ctx).apply {
-                text = ctx.getString(R.string.app_name)
-                setTextColor(cs.primary.toArgb())
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                paint.isFakeBoldText = true
-                gravity = Gravity.CENTER
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
+            if (nextHover != hoveredIndex) {
+                hoveredIndex = nextHover
+                if (nextHover >= 0) Haptics.tap(context)
+                invalidate()
             }
-            cardContainer.addView(
-                header,
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = dp(10f)
-                },
-            )
-
-            // 1. Voice note (primary accented action)
-            cardContainer.addView(
-                buildActionTile(
-                    iconKind = ActionIcon.MIC,
-                    label = AppLocale.string(ctx, R.string.edge_action_voice),
-                    bgColor = cs.primaryContainer.toArgb(),
-                    fgColor = cs.onPrimaryContainer.toArgb(),
-                    onClick = { Haptics.tap(ctx); triggerVoiceCapture() },
-                ),
-                tileLayoutParams(bottomDp = 9f),
-            )
-
-            // 2. Capture screen / screenshot
-            cardContainer.addView(
-                buildActionTile(
-                    iconKind = ActionIcon.SCREEN,
-                    label = AppLocale.string(ctx, R.string.edge_action_screen),
-                    bgColor = cs.secondaryContainer.toArgb(),
-                    fgColor = cs.onSecondaryContainer.toArgb(),
-                    onClick = { Haptics.tap(ctx); triggerScreenCapture() },
-                ),
-                tileLayoutParams(bottomDp = 9f),
-            )
-
-            // 3. Quick text note
-            cardContainer.addView(
-                buildActionTile(
-                    iconKind = ActionIcon.NOTE,
-                    label = AppLocale.string(ctx, R.string.edge_action_note),
-                    bgColor = cs.secondaryContainer.toArgb(),
-                    fgColor = cs.onSecondaryContainer.toArgb(),
-                    onClick = { Haptics.tap(ctx); triggerQuickNote() },
-                ),
-                tileLayoutParams(bottomDp = 10f),
-            )
-
-            // Subtle divider
-            val divider = View(ctx).apply {
-                setBackgroundColor(withAlpha(cs.outlineVariant.toArgb(), 110))
-            }
-            cardContainer.addView(
-                divider,
-                LinearLayout.LayoutParams(dp(44f), dp(1f)).apply {
-                    bottomMargin = dp(10f)
-                },
-            )
-
-            // 4. Open MindMylo main screen
-            cardContainer.addView(
-                buildActionTile(
-                    iconKind = ActionIcon.OPEN,
-                    label = AppLocale.string(ctx, R.string.edge_action_open),
-                    bgColor = cs.surfaceContainerHighest.toArgb(),
-                    fgColor = cs.primary.toArgb(),
-                    compact = true,
-                    onClick = { Haptics.tap(ctx); triggerOpenApp() },
-                ),
-                tileLayoutParams(bottomDp = 0f),
-            )
-
-            val estCardHeight = dp(334f)
-            val handleCenterY = (handleParams?.y ?: (screenH / 2)) + dp(HANDLE_HEIGHT_DP * 0.5f)
-            val cardTop = (handleCenterY - estCardHeight / 2)
-                .coerceIn(dp(48f), (screenH - estCardHeight - dp(48f)).coerceAtLeast(dp(48f)))
-
-            val flp = LayoutParams(cardWidthPx, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                gravity = Gravity.TOP or (if (rightEdge) Gravity.RIGHT else Gravity.LEFT)
-                topMargin = cardTop
-                if (rightEdge) rightMargin = edgeInsetPx else leftMargin = edgeInsetPx
-            }
-            cardContainer.translationX = hiddenOffsetPx
-            addView(cardContainer, flp)
-        }
-
-        private fun tileLayoutParams(bottomDp: Float): LinearLayout.LayoutParams =
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                if (bottomDp > 0f) bottomMargin = dp(bottomDp)
-            }
-
-        private fun buildActionTile(
-            iconKind: ActionIcon,
-            label: String,
-            bgColor: Int,
-            fgColor: Int,
-            compact: Boolean = false,
-            onClick: () -> Unit,
-        ): LinearLayout {
-            return LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                val vPad = dp(if (compact) 8f else 11f)
-                setPadding(dp(6f), vPad, dp(6f), vPad)
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dpF(if (compact) 16f else 20f)
-                    setColor(bgColor)
-                }
-                isClickable = true
-                isFocusable = true
-                contentDescription = label
-                setOnClickListener { onClick() }
-
-                val iconSize = dp(if (compact) 20f else 24f)
-                addView(
-                    EdgeVectorIconView(context, iconKind, fgColor),
-                    LinearLayout.LayoutParams(iconSize, iconSize),
-                )
-                addView(
-                    TextView(context).apply {
-                        text = label
-                        setTextColor(fgColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                        paint.isFakeBoldText = true
-                        gravity = Gravity.CENTER
-                        maxLines = 1
-                        ellipsize = TextUtils.TruncateAt.END
-                    },
-                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                        topMargin = dp(4f)
-                    },
-                )
-            }
-        }
-
-        private fun applyProgress(progress: Float) {
-            val clamped = progress.coerceIn(0f, 1f)
-            scrimProgress = clamped
-            cardContainer.translationX = hiddenOffsetPx * (1f - clamped)
-            setBackgroundColor(Color.argb((clamped * 72f).toInt(), 0, 0, 0))
         }
 
         fun animateOpen() {
-            requestFocus()
             activeAnimator?.cancel()
-            activeAnimator = ValueAnimator.ofFloat(scrimProgress, 1f).apply {
-                duration = 210L
+            activeAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 165L
                 interpolator = DecelerateInterpolator()
-                addUpdateListener { applyProgress(it.animatedValue as Float) }
+                addUpdateListener {
+                    openProgress = it.animatedValue as Float
+                    invalidate()
+                }
                 start()
             }
         }
 
-        fun animateClose(onFinished: () -> Unit) {
+        fun animateClose(onEnd: () -> Unit) {
             if (closing) return
             closing = true
             activeAnimator?.cancel()
-            activeAnimator = ValueAnimator.ofFloat(scrimProgress, 0f).apply {
-                duration = 170L
+            activeAnimator = ValueAnimator.ofFloat(openProgress, 0f).apply {
+                duration = 120L
                 interpolator = DecelerateInterpolator()
-                addUpdateListener { applyProgress(it.animatedValue as Float) }
+                addUpdateListener {
+                    openProgress = it.animatedValue as Float
+                    invalidate()
+                }
                 addListener(object : AnimatorListenerAdapter() {
                     override fun onAnimationEnd(animation: Animator) {
-                        onFinished()
+                        onEnd()
                     }
                 })
                 start()
             }
         }
 
-        override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-            if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
-                closeDrawer()
-                return true
+        override fun onDraw(canvas: Canvas) {
+            val p = openProgress.coerceIn(0f, 1f)
+            if (p <= 0.01f) return
+
+            // Soft backdrop dim
+            canvas.drawColor(Color.argb((p * 76f).toInt(), 0, 0, 0))
+
+            val count = actions.size.coerceAtLeast(1)
+            val sectorSpan = 180f / count
+            val gapDeg = if (count > 1) 2.6f else 0f
+
+            val surfColor = cs.surfaceContainerHigh.toArgb()
+            val borderColor = cs.outlineVariant.toArgb()
+            val primaryColor = cs.primary.toArgb()
+            val onPrimaryColor = cs.onPrimary.toArgb()
+            val onSurfColor = cs.onSurface.toArgb()
+
+            for (i in actions.indices) {
+                val selected = i == hoveredIndex
+                val rIn = innerRadius * (0.65f + 0.35f * p)
+                val rOut = (if (selected) expandedOuterRadius else outerRadius) * (0.55f + 0.45f * p)
+
+                // Convert local top-to-bottom sector [i * sectorSpan .. (i+1) * sectorSpan] into Canvas sweep angles:
+                // Canvas 0 deg = +X (right), 90 deg = +Y (down), 180 deg = -X (left), 270 deg = -Y (up).
+                val localStart = -90f + i * sectorSpan + gapDeg * 0.5f
+                val localSweep = (sectorSpan - gapDeg).coerceAtLeast(8f)
+
+                val canvasStartDeg: Float
+                val canvasSweepDeg: Float
+                if (rightEdge) {
+                    // Facing left: local -90 (up) -> 270 deg; local 0 (left) -> 180 deg; local +90 (down) -> 90 deg
+                    canvasStartDeg = 180f - localStart
+                    canvasSweepDeg = -localSweep
+                } else {
+                    // Facing right: local -90 (up) -> -90 deg; local 0 (right) -> 0 deg; local +90 (down) -> +90 deg
+                    canvasStartDeg = localStart
+                    canvasSweepDeg = localSweep
+                }
+
+                outerRect.set(centerX - rOut, centerY - rOut, centerX + rOut, centerY + rOut)
+                innerRect.set(centerX - rIn, centerY - rIn, centerX + rIn, centerY + rIn)
+
+                wedgePath.reset()
+                wedgePath.arcTo(outerRect, canvasStartDeg, canvasSweepDeg, true)
+                wedgePath.arcTo(innerRect, canvasStartDeg + canvasSweepDeg, -canvasSweepDeg, false)
+                wedgePath.close()
+
+                wedgeFillPaint.color = withAlpha(
+                    if (selected) primaryColor else surfColor,
+                    ((if (selected) 248f else 236f) * p).toInt(),
+                )
+                wedgeBorderPaint.color = withAlpha(
+                    if (selected) onPrimaryColor else borderColor,
+                    ((if (selected) 190f else 155f) * p).toInt(),
+                )
+                canvas.drawPath(wedgePath, wedgeFillPaint)
+                canvas.drawPath(wedgePath, wedgeBorderPaint)
+
+                // Draw sector icon + short label at sector centroid
+                val midDeg = canvasStartDeg + canvasSweepDeg * 0.5f
+                val midRad = midDeg * (PI / 180.0)
+                val midR = (rIn + rOut) * 0.52f
+                val cx = centerX + (cos(midRad) * midR).toFloat()
+                val cy = centerY + (sin(midRad) * midR).toFloat()
+
+                val fg = withAlpha(if (selected) onPrimaryColor else onSurfColor, (255f * p).toInt())
+                drawActionIcon(canvas, actions[i], cx, cy - dpF(7f), dpF(if (selected) 23f else 20f), fg)
+
+                labelPaint.color = fg
+                val shortLabel = actionShortLabel(context, actions[i])
+                canvas.drawText(shortLabel, cx, cy + dpF(14f), labelPaint)
             }
-            return super.dispatchKeyEvent(event)
-        }
 
-        override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
-            when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    startRawX = ev.rawX
-                    startRawY = ev.rawY
-                    draggingBack = false
+            // Inner cancel hub semicircle
+            val hubR = (innerRadius - dpF(4f)) * p
+            outerRect.set(centerX - hubR, centerY - hubR, centerX + hubR, centerY + hubR)
+            hubPaint.color = withAlpha(cs.surfaceContainerHighest.toArgb(), (225f * p).toInt())
+            canvas.drawArc(outerRect, if (rightEdge) 90f else -90f, 180f, true, hubPaint)
+
+            // Draw subtle X in inner cancel hub
+            val hubIconX = centerX + (if (rightEdge) -hubR * 0.48f else hubR * 0.48f)
+            val xHalf = dpF(5f) * p
+            iconStrokePaint.color = withAlpha(cs.onSurfaceVariant.toArgb(), (190f * p).toInt())
+            iconStrokePaint.strokeWidth = dpF(1.8f)
+            canvas.drawLine(hubIconX - xHalf, centerY - xHalf, hubIconX + xHalf, centerY + xHalf, iconStrokePaint)
+            canvas.drawLine(hubIconX + xHalf, centerY - xHalf, hubIconX - xHalf, centerY + xHalf, iconStrokePaint)
+
+            // Floating active-action pill tooltip above the pie when hovering a sector
+            val activeAction = actions.getOrNull(hoveredIndex)
+            if (activeAction != null) {
+                val fullText = actionFullLabel(context, activeAction)
+                val padH = dpF(16f)
+                val pillH = dpF(34f)
+                val pillW = (tooltipTextPaint.measureText(fullText) + padH * 2f).coerceAtLeast(dpF(96f))
+                val pillCenterX = if (rightEdge) {
+                    (centerX - expandedOuterRadius * 0.65f).coerceAtMost(screenSize.first - pillW * 0.5f - dpF(12f))
+                } else {
+                    (centerX + expandedOuterRadius * 0.65f).coerceAtLeast(pillW * 0.5f + dpF(12f))
                 }
-                MotionEvent.ACTION_MOVE -> {
-                    val outwardDx = if (rightEdge) (ev.rawX - startRawX) else (startRawX - ev.rawX)
-                    val absDy = abs(ev.rawY - startRawY)
-                    if (outwardDx > touchSlop && outwardDx > absDy) {
-                        draggingBack = true
-                        return true
-                    }
-                }
+                val pillTop = (centerY - expandedOuterRadius - pillH - dpF(14f)).coerceAtLeast(dpF(36f))
+                pillRect.set(pillCenterX - pillW * 0.5f, pillTop, pillCenterX + pillW * 0.5f, pillTop + pillH)
+
+                wedgeFillPaint.color = withAlpha(cs.primaryContainer.toArgb(), (248f * p).toInt())
+                wedgeBorderPaint.color = withAlpha(cs.primary.toArgb(), (180f * p).toInt())
+                canvas.drawRoundRect(pillRect, pillH * 0.5f, pillH * 0.5f, wedgeFillPaint)
+                canvas.drawRoundRect(pillRect, pillH * 0.5f, pillH * 0.5f, wedgeBorderPaint)
+
+                tooltipTextPaint.color = withAlpha(cs.onPrimaryContainer.toArgb(), (255f * p).toInt())
+                val textY = pillRect.centerY() - (tooltipTextPaint.descent() + tooltipTextPaint.ascent()) * 0.5f
+                canvas.drawText(fullText, pillRect.centerX(), textY, tooltipTextPaint)
             }
-            return super.onInterceptTouchEvent(ev)
         }
 
-        override fun onTouchEvent(ev: MotionEvent): Boolean {
-            when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    startRawX = ev.rawX
-                    startRawY = ev.rawY
-                    draggingBack = false
-                    return true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val outwardDx = if (rightEdge) (ev.rawX - startRawX) else (startRawX - ev.rawX)
-                    if (outwardDx > touchSlop) draggingBack = true
-                    if (draggingBack) {
-                        val totalDist = abs(hiddenOffsetPx).coerceAtLeast(1f)
-                        val progress = 1f - (outwardDx.coerceAtLeast(0f) / totalDist)
-                        applyProgress(progress)
-                    }
-                    return true
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    val outwardDx = if (rightEdge) (ev.rawX - startRawX) else (startRawX - ev.rawX)
-                    if (draggingBack) {
-                        if (outwardDx >= dpF(24f)) {
-                            closeDrawer()
-                        } else {
-                            animateOpen()
-                        }
-                        draggingBack = false
-                        return true
-                    }
-                    // Tap outside the panel card dismisses the drawer smoothly
-                    if (!isPointInsideCard(ev.x, ev.y)) {
-                        closeDrawer()
-                    }
-                    return true
-                }
-            }
-            return super.onTouchEvent(ev)
-        }
+        private fun drawActionIcon(c: Canvas, actionId: String, cx: Float, cy: Float, size: Float, color: Int) {
+            val left = cx - size * 0.5f
+            val top = cy - size * 0.5f
+            val sw = size * 0.095f
+            iconStrokePaint.color = color
+            iconStrokePaint.strokeWidth = sw
+            iconFillPaint.color = color
 
-        private fun isPointInsideCard(x: Float, y: Float): Boolean {
-            val left = cardContainer.left + cardContainer.translationX
-            val right = cardContainer.right + cardContainer.translationX
-            val top = cardContainer.top + cardContainer.translationY
-            val bottom = cardContainer.bottom + cardContainer.translationY
-            return x in left..right && y in top..bottom
-        }
-    }
-
-    private enum class ActionIcon { MIC, SCREEN, NOTE, OPEN }
-
-    /** Crisp vector icon renderer matching MindMylo's Material 3 iconography. */
-    private inner class EdgeVectorIconView(
-        ctx: Context,
-        private val kind: ActionIcon,
-        private val tint: Int,
-    ) : View(ctx) {
-        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = tint
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
-        }
-        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = tint
-            style = Paint.Style.FILL
-        }
-        private val rect = RectF()
-
-        override fun onDraw(c: Canvas) {
-            val w = width.toFloat()
-            if (w <= 0f) return
-            val sw = w * 0.092f
-            strokePaint.strokeWidth = sw
             fun ln(x1: Float, y1: Float, x2: Float, y2: Float) =
-                c.drawLine(x1 * w, y1 * w, x2 * w, y2 * w, strokePaint)
+                c.drawLine(left + x1 * size, top + y1 * size, left + x2 * size, top + y2 * size, iconStrokePaint)
 
-            when (kind) {
-                ActionIcon.MIC -> {
-                    rect.set(0.36f * w, 0.12f * w, 0.64f * w, 0.58f * w)
-                    c.drawRoundRect(rect, 0.14f * w, 0.14f * w, strokePaint)
-                    rect.set(0.24f * w, 0.30f * w, 0.76f * w, 0.72f * w)
-                    c.drawArc(rect, 0f, 180f, false, strokePaint)
-                    ln(0.5f, 0.72f, 0.5f, 0.88f)
+            when (actionId) {
+                "voice" -> {
+                    iconRect.set(left + 0.36f * size, top + 0.12f * size, left + 0.64f * size, top + 0.58f * size)
+                    c.drawRoundRect(iconRect, 0.14f * size, 0.14f * size, iconStrokePaint)
+                    iconRect.set(left + 0.24f * size, top + 0.30f * size, left + 0.76f * size, top + 0.72f * size)
+                    c.drawArc(iconRect, 0f, 180f, false, iconStrokePaint)
+                    ln(0.50f, 0.72f, 0.50f, 0.88f)
                 }
-                ActionIcon.SCREEN -> {
+                "screen" -> {
                     ln(0.16f, 0.33f, 0.16f, 0.16f); ln(0.16f, 0.16f, 0.33f, 0.16f)
                     ln(0.67f, 0.16f, 0.84f, 0.16f); ln(0.84f, 0.16f, 0.84f, 0.33f)
                     ln(0.84f, 0.67f, 0.84f, 0.84f); ln(0.84f, 0.84f, 0.67f, 0.84f)
                     ln(0.33f, 0.84f, 0.16f, 0.84f); ln(0.16f, 0.84f, 0.16f, 0.67f)
-                    c.drawCircle(0.5f * w, 0.5f * w, 0.09f * w, fillPaint)
+                    c.drawCircle(left + 0.50f * size, top + 0.50f * size, 0.09f * size, iconFillPaint)
                 }
-                ActionIcon.NOTE -> {
-                    rect.set(0.20f * w, 0.13f * w, 0.80f * w, 0.87f * w)
-                    c.drawRoundRect(rect, 0.10f * w, 0.10f * w, strokePaint)
+                "note" -> {
+                    iconRect.set(left + 0.20f * size, top + 0.13f * size, left + 0.80f * size, top + 0.87f * size)
+                    c.drawRoundRect(iconRect, 0.10f * size, 0.10f * size, iconStrokePaint)
                     ln(0.33f, 0.36f, 0.67f, 0.36f)
                     ln(0.33f, 0.50f, 0.67f, 0.50f)
                     ln(0.33f, 0.64f, 0.55f, 0.64f)
                 }
-                ActionIcon.OPEN -> {
-                    rect.set(0.16f * w, 0.16f * w, 0.84f * w, 0.84f * w)
-                    c.drawRoundRect(rect, 0.20f * w, 0.20f * w, strokePaint)
-                    ln(0.40f, 0.60f, 0.63f, 0.37f)
-                    ln(0.46f, 0.37f, 0.63f, 0.37f)
-                    ln(0.63f, 0.37f, 0.63f, 0.54f)
+                "camera" -> {
+                    iconRect.set(left + 0.12f * size, top + 0.28f * size, left + 0.88f * size, top + 0.82f * size)
+                    c.drawRoundRect(iconRect, 0.10f * size, 0.10f * size, iconStrokePaint)
+                    c.drawCircle(left + 0.50f * size, top + 0.55f * size, 0.14f * size, iconStrokePaint)
+                    ln(0.36f, 0.28f, 0.42f, 0.18f)
+                    ln(0.42f, 0.18f, 0.58f, 0.18f)
+                    ln(0.58f, 0.18f, 0.64f, 0.28f)
                 }
             }
         }
@@ -775,7 +701,23 @@ class EdgePanelService : Service(), SharedPreferences.OnSharedPreferenceChangeLi
         private const val HANDLE_TOUCH_WIDTH_DP = 22f
         private const val HANDLE_HEIGHT_DP = 144f
         private const val HANDLE_PILL_HEIGHT_DP = 112f
-        private const val SWIPE_THRESHOLD_DP = 28f
+        private const val SWIPE_OPEN_THRESHOLD_DP = 20f
+
+        fun actionShortLabel(ctx: Context, actionId: String): String = when (actionId) {
+            "voice" -> AppLocale.string(ctx, R.string.edge_action_voice)
+            "screen" -> AppLocale.string(ctx, R.string.edge_action_screen)
+            "note" -> AppLocale.string(ctx, R.string.edge_action_note)
+            "camera" -> AppLocale.string(ctx, R.string.edge_action_camera)
+            else -> AppLocale.string(ctx, R.string.edge_action_open)
+        }
+
+        fun actionFullLabel(ctx: Context, actionId: String): String = when (actionId) {
+            "voice" -> AppLocale.string(ctx, R.string.shortcut_voice)
+            "screen" -> AppLocale.string(ctx, R.string.shortcut_screen)
+            "note" -> AppLocale.string(ctx, R.string.shortcut_note)
+            "camera" -> AppLocale.string(ctx, R.string.shortcut_photo)
+            else -> ctx.getString(R.string.app_name)
+        }
 
         fun sync(ctx: Context) {
             val appCtx = ctx.applicationContext

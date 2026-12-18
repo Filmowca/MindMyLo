@@ -56,15 +56,17 @@ import java.io.File
 
 /**
  * Quick capture bottom sheet (Material Design 3), opened by FAB, Quick Settings tile,
- * button shortcuts or digital assistant.
- * mode = menu | screenshot | voice | note | photo | gallery.
+ * Radial Edge Pie menu, button shortcuts or digital assistant.
+ * mode = menu | screenshot | voice | meeting | note | photo | gallery.
  */
 class CaptureActivity : AppCompatActivity() {
     private var mode by mutableStateOf("menu")
     private var photoFile: File? = null
 
+    private var pendingMeetingMode = false
+
     private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) Recording.start(this) else { toast(AppLocale.string(this, R.string.err_mic_permission)); mode = "menu" }
+        if (ok) Recording.start(this, meeting = pendingMeetingMode) else { toast(AppLocale.string(this, R.string.err_mic_permission)); mode = "menu" }
     }
     private val micPermission2 = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (!ok) toast(AppLocale.string(this, R.string.err_mic_voice_note))
@@ -119,7 +121,8 @@ class CaptureActivity : AppCompatActivity() {
     private fun start(m: String) {
         when (m) {
             "screenshot" -> screenshot()
-            "voice" -> { mode = "voice"; if (!Recording.active) askMicAndRecord() }
+            "voice" -> { mode = "voice"; if (!Recording.active) askMicAndRecord(meeting = false) }
+            "meeting" -> { mode = "voice"; if (!Recording.active) askMicAndRecord(meeting = true) }
             "photo" -> { mode = "busy"; photo() }
             "gallery" -> { mode = "busy"; pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
             else -> mode = if (Recording.active) "voice" else m
@@ -136,9 +139,13 @@ class CaptureActivity : AppCompatActivity() {
         ks.captureScreen(KeyTiming.SCREENSHOT_DELAY_MS)
     }
 
-    private fun askMicAndRecord() {
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) Recording.start(this)
-        else micPermission.launch(Manifest.permission.RECORD_AUDIO)
+    private fun askMicAndRecord(meeting: Boolean = false) {
+        pendingMeetingMode = meeting
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            Recording.start(this, meeting = meeting)
+        } else {
+            micPermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
     }
 
     private fun photo() {
@@ -229,6 +236,40 @@ class CaptureActivity : AppCompatActivity() {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Big(Ico.Camera, stringResource(R.string.shortcut_photo), primary = false, Modifier.weight(1f)) { start("photo") }
             Big(Ico.Image, stringResource(R.string.capture_gallery), primary = false, Modifier.weight(1f)) { start("gallery") }
+        }
+        Spacer(Modifier.height(10.dp))
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = cs.tertiaryContainer,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .clickable { start("meeting") },
+        ) {
+            Row(
+                Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier.size(38.dp).clip(CircleShape).background(cs.tertiary),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Ico.Mic, cs.onTertiary, 20.dp)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        stringResource(R.string.shortcut_meeting),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = cs.onTertiaryContainer,
+                    )
+                    Text(
+                        stringResource(R.string.shortcut_meeting_sub),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onTertiaryContainer.copy(alpha = 0.85f),
+                    )
+                }
+            }
         }
     }
 
@@ -492,22 +533,41 @@ class CaptureActivity : AppCompatActivity() {
         val levels = remember { mutableStateListOf<Float>() }
         val savedMsg = stringResource(R.string.saved_to_app)
         val noAudioMsg = stringResource(R.string.no_audio_detected)
-        LaunchedEffect(Recording.active) {
+        LaunchedEffect(Recording.active, Recording.paused) {
             while (Recording.active) {
                 elapsed = Recording.elapsed()
-                levels.add(Recording.level())
-                if (levels.size > 400) levels.removeAt(0)
+                if (!Recording.paused) {
+                    levels.add(Recording.level())
+                    if (levels.size > 400) levels.removeAt(0)
+                }
                 delay(180)
             }
         }
 
+        val voiceTitle = when {
+            Recording.isMeeting && Recording.paused -> stringResource(R.string.meeting_paused_title)
+            Recording.isMeeting -> stringResource(R.string.meeting_recording_title)
+            Recording.paused -> stringResource(R.string.recording_paused_title)
+            else -> stringResource(R.string.recording_title)
+        }
+        val elapsedSec = elapsed / 1000L
+        val elapsedFmt = if (elapsedSec >= 3600L) {
+            "%d:%02d:%02d".format(elapsedSec / 3600L, (elapsedSec / 60L) % 60L, elapsedSec % 60L)
+        } else {
+            "%02d:%02d".format(elapsedSec / 60L, elapsedSec % 60L)
+        }
+
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Pulse(color = cs.error, size = 10.dp)
+            if (Recording.paused) {
+                Box(Modifier.size(10.dp).clip(CircleShape).background(cs.outline))
+            } else {
+                Pulse(color = cs.error, size = 10.dp)
+            }
             Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.recording_title), style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
+            Text(voiceTitle, style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
             Spacer(Modifier.weight(1f))
             Text(
-                "%02d:%02d".format(elapsed / 60000, (elapsed / 1000) % 60),
+                elapsedFmt,
                 style = MaterialTheme.typography.titleLarge,
                 color = cs.primary,
             )
@@ -571,13 +631,27 @@ class CaptureActivity : AppCompatActivity() {
             Pill(stringResource(R.string.btn_discard), { Recording.cancel(this@CaptureActivity); finish() }, filled = false)
             Spacer(Modifier.weight(1f))
             FilledTonalIconButton(
+                onClick = {
+                    Haptics.tap(this@CaptureActivity)
+                    if (Recording.paused) Recording.resume(this@CaptureActivity) else Recording.pause(this@CaptureActivity)
+                },
+                enabled = Recording.active,
+                modifier = Modifier.size(52.dp),
+            ) {
+                Icon(
+                    if (Recording.paused) Ico.Play else Ico.Pause,
+                    cs.onSecondaryContainer,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            FilledTonalIconButton(
                 onClick = { Haptics.tap(this@CaptureActivity); Recording.mark() },
                 enabled = Recording.active,
                 modifier = Modifier.size(52.dp),
             ) {
                 Icon(Ico.Flag, cs.onSecondaryContainer)
             }
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(10.dp))
             FloatingActionButton(
                 onClick = {
                     if (!Recording.active) return@FloatingActionButton

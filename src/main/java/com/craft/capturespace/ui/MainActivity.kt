@@ -61,6 +61,7 @@ class Nav(start: Screen) {
     val stack = mutableStateListOf(start)
     val top: Screen get() = stack.last()
     var homeTab by mutableIntStateOf(0)
+    var openSettingsSection by mutableStateOf<String?>(null)
     fun push(s: Screen) { stack.add(s) }
     fun pop(): Boolean = if (stack.size > 1) { stack.removeAt(stack.lastIndex); true } else false
     fun reset(s: Screen) { stack.clear(); stack.add(s) }
@@ -152,6 +153,11 @@ class MainActivity : AppCompatActivity() {
         when (i.getStringExtra("open")) {
             "search" -> { nav.reset(Screen.Home); nav.push(Screen.Search) }
             "tasks" -> { nav.reset(Screen.Home); nav.homeTab = 3 }
+            "backup" -> {
+                nav.openSettingsSection = "backup"
+                nav.reset(Screen.Home)
+                nav.push(Screen.Settings)
+            }
         }
     }
 

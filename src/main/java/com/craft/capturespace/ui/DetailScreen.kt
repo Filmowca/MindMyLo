@@ -59,6 +59,13 @@ fun DetailScreen(nav: Nav, id: Long) {
     var editingTitle by remember { mutableStateOf(false) }
     var voiceTab by remember { mutableIntStateOf(0) }
     var sharing by remember { mutableStateOf(false) }
+    var calTick by remember { mutableIntStateOf(0) }
+    val settings = App.instance.settings
+    val canShareSummary = card.summary.isNotBlank() || card.note.isNotBlank() || !items.isNullOrEmpty() || card.actions.isNotEmpty()
+    val pendingCalItem = remember(items, calTick, settings.calendarPrompt) {
+        if (!settings.calendarPrompt) null
+        else items.orEmpty().firstOrNull { it.suggested && !it.done && !settings.isCalendarPromptDismissed(it.id) }
+    }
 
     Column(Modifier.fillMaxSize().background(cs.background).statusBarsPadding()) {
         Row(
@@ -67,6 +74,14 @@ fun DetailScreen(nav: Nav, id: Long) {
         ) {
             IconButton(Ico.Back, { nav.pop() }, tint = cs.onSurface, description = stringResource(R.string.btn_back))
             Spacer(Modifier.weight(1f))
+            if (canShareSummary) {
+                IconButton(
+                    Ico.Copy,
+                    { Export.copySummary(ctx, card, items.orEmpty()) },
+                    tint = cs.onSurfaceVariant,
+                    description = stringResource(R.string.btn_copy_summary),
+                )
+            }
             IconButton(Ico.Share, { sharing = true }, tint = cs.onSurfaceVariant, description = stringResource(R.string.btn_share))
             IconButton(Ico.Trash, { confirmDelete = true }, tint = cs.onSurfaceVariant, description = stringResource(R.string.menu_delete_note))
             Box {
@@ -171,6 +186,23 @@ fun DetailScreen(nav: Nav, id: Long) {
             Spacer(Modifier.height(16.dp))
             AnalysisState(card)
 
+            if (pendingCalItem != null) {
+                CalendarPromptBanner(
+                    item = pendingCalItem,
+                    onAdd = {
+                        settings.dismissCalendarPrompt(pendingCalItem.id)
+                        calTick++
+                        repo.confirmItem(pendingCalItem.id)?.let { confirmed -> Reminders.schedule(ctx, confirmed) }
+                        addToCalendar(ctx, pendingCalItem, card)
+                    },
+                    onSkip = {
+                        settings.dismissCalendarPrompt(pendingCalItem.id)
+                        calTick++
+                    },
+                )
+                Spacer(Modifier.height(14.dp))
+            }
+
             if (card.hasNotes) {
                 if (card.type == TYPE_VOICE) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -182,12 +214,29 @@ fun DetailScreen(nav: Nav, id: Long) {
 
                 if (card.type != TYPE_VOICE || voiceTab == 0) {
                     if (card.summary.isNotBlank()) {
-                        CardSection(stringResource(R.string.export_summary)) {
+                        val summaryTitle = if (Meta.isMeeting(card.meta)) {
+                            stringResource(R.string.meeting_minutes_title)
+                        } else {
+                            stringResource(R.string.export_summary)
+                        }
+                        CardSection(summaryTitle) {
                             SelectionContainer {
                                 Text(
                                     card.summary,
                                     color = cs.onSurface,
                                     style = MaterialTheme.typography.bodyLarge,
+                                )
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Pill(
+                                    stringResource(R.string.btn_share_summary),
+                                    { Export.shareSummary(ctx, card, items.orEmpty()) },
+                                )
+                                Pill(
+                                    stringResource(R.string.btn_copy_summary),
+                                    { Export.copySummary(ctx, card, items.orEmpty()) },
+                                    filled = false,
                                 )
                             }
                         }
@@ -230,8 +279,8 @@ fun DetailScreen(nav: Nav, id: Long) {
                                         Pill(stringResource(R.string.btn_save), {
                                             repo.confirmItem(it2.id)?.let { c -> Reminders.schedule(ctx, c) }
                                         }, filled = false)
-                                    } else if (it2.kind == "event") {
-                                        IconButton(Ico.Calendar, { addToCalendar(ctx, it2) }, description = stringResource(R.string.menu_add_calendar))
+                                    } else {
+                                        IconButton(Ico.Calendar, { addToCalendar(ctx, it2, card) }, description = stringResource(R.string.menu_add_calendar))
                                     }
                                     IconButton(
                                         Ico.Trash,
@@ -304,7 +353,13 @@ fun DetailScreen(nav: Nav, id: Long) {
                             Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            card.tags.forEach { Chip("#$it") }
+                            card.tags.forEach { tag ->
+                                AssistChip(
+                                    onClick = {},
+                                    label = { Text("#$tag") },
+                                    shape = RoundedCornerShape(12.dp),
+                                )
+                            }
                         }
                     }
                 } else {
@@ -449,23 +504,41 @@ private fun CardSection(title: String, content: @Composable ColumnScope.() -> Un
 private fun AnalysisState(card: Card) {
     val cs = MaterialTheme.colorScheme
     val ctx = LocalContext.current
+    val progressMap by Pipeline.progress.collectAsState()
+    val prog = progressMap[card.id]
     when (card.status) {
         Status.PENDING, Status.PROCESSING -> Surface(
             shape = RoundedCornerShape(18.dp),
             color = cs.secondaryContainer.copy(alpha = 0.5f),
             modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
         ) {
-            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Pulse(); Spacer(Modifier.width(10.dp))
-                Text(
-                    stringResource(R.string.analysis_processing_msg),
-                    color = cs.onSecondaryContainer,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                if (card.status == Status.PROCESSING) {
-                    Spacer(Modifier.width(8.dp))
-                    Pill(stringResource(R.string.btn_stop), { Pipeline.stop(card.id) }, filled = false)
+            Column(Modifier.padding(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Pulse(); Spacer(Modifier.width(10.dp))
+                    val msg = when {
+                        prog != null && prog.stage == "transcribing" && prog.total > 1 ->
+                            stringResource(R.string.meeting_progress_transcribing, prog.done, prog.total)
+                        prog != null && prog.stage == "summarising" && prog.total > 1 ->
+                            stringResource(R.string.meeting_progress_summarising, prog.done, prog.total)
+                        else -> stringResource(R.string.analysis_processing_msg)
+                    }
+                    Text(
+                        msg,
+                        color = cs.onSecondaryContainer,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (card.status == Status.PROCESSING) {
+                        Spacer(Modifier.width(8.dp))
+                        Pill(stringResource(R.string.btn_stop), { Pipeline.stop(card.id) }, filled = false)
+                    }
+                }
+                if (prog != null && prog.total > 1) {
+                    Spacer(Modifier.height(10.dp))
+                    LinearProgressIndicator(
+                        progress = { (prog.done.toFloat() / prog.total.toFloat()).coerceIn(0.05f, 1f) },
+                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50)),
+                    )
                 }
             }
         }

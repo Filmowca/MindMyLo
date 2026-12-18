@@ -25,11 +25,14 @@ class App : Application() {
         settings = Settings(this)
         // No AI key is used: erase any key an earlier version saved on this phone.
         settings.forgetOldAiKey()
+        settings.ensureFirstLaunchTimestamp()
         AppLocale.syncOnStartup()
         repo = Repo(this)
         Notifications.createChannels(this)
         if (settings.notificationShortcut) Notifications.showShortcut(this)
         com.craft.capturespace.shortcuts.EdgePanelService.sync(this)
+        com.craft.capturespace.data.BackupReminderWorker.sync(this)
+        com.craft.capturespace.widget.MindMyloWidgetProvider.refreshAll(this)
         scope.launch {
             repo.purgeTrash()
             com.craft.capturespace.ai.Models.refreshNow(this@App) // size + SHA-256 check before any use

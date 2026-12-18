@@ -1,4 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="launcher_bg">#FFFFFFFF</color>
+    <color name="widget_bg">#FFF2F4FA</color>
+    <color name="widget_card_bg">#FFFFFFFF</color>
+    <color name="widget_title">#FF0B57D0</color>
+    <color name="widget_text">#FF1A1C20</color>
+    <color name="widget_subtext">#FF44474F</color>
+    <color name="widget_accent_bg">#FF0B57D0</color>
+    <color name="widget_accent_fg">#FFFFFFFF</color>
+    <color name="widget_check_tint">#FF0B57D0</color>
 </resources>

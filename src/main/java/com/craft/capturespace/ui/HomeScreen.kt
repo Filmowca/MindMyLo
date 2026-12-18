@@ -4,6 +4,8 @@ package com.craft.capturespace.ui
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.provider.CalendarContract
 import android.text.format.DateFormat
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
@@ -48,6 +50,7 @@ import com.craft.capturespace.data.Reminders
 import com.craft.capturespace.data.TYPE_IMAGE
 import com.craft.capturespace.data.TYPE_NOTE
 import com.craft.capturespace.data.TYPE_VOICE
+import com.craft.capturespace.data.UpdateChecker
 import com.craft.capturespace.shortcuts.Haptics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -103,8 +106,39 @@ fun HomeScreen(nav: Nav) {
             if (nav.homeTab == 0 || nav.homeTab == 1) {
                 Column(
                     horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    // Tryb długiego spotkania w tle (Pauza/Wznów + Protokół Map-Reduce)
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = cs.tertiaryContainer,
+                        tonalElevation = 3.dp,
+                        shadowElevation = 3.dp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable {
+                                Haptics.tap(ctx)
+                                ctx.startActivity(
+                                    Intent(ctx, CaptureActivity::class.java)
+                                        .setAction(CaptureActivity.ACTION)
+                                        .putExtra("mode", "meeting"),
+                                )
+                            },
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Ico.Mic, cs.onTertiaryContainer, 17.dp)
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                stringResource(R.string.fab_meeting),
+                                color = cs.onTertiaryContainer,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
                     // Dodatkowy przycisk szybkiego dodawania (notatka tekstowa, zdjęcie, zrzut ekranu)
                     SmallFloatingActionButton(
                         onClick = {
@@ -210,26 +244,63 @@ private fun NotesStreamTab(nav: Nav) {
     val repo = App.instance.repo
     val settings = App.instance.settings
     var filter by rememberSaveable { mutableStateOf("all") }
+    var selectedTag by rememberSaveable { mutableStateOf<String?>(null) }
     val cards by repoState { it.cards() }
     val activeTasks by repoState { it.items("task") }
-    val suggestedTasks by repoState { it.suggestedItems().filter { item -> item.kind == "task" } }
+    val allSuggested by repoState { it.suggestedItems() }
+    val suggestedTasks = remember(allSuggested) { allSuggested.orEmpty().filter { item -> item.kind == "task" } }
     val selected = remember { mutableStateListOf<Long>() }
     var addTo by remember { mutableStateOf<List<Long>?>(null) }
+    var calDismissTick by remember { mutableIntStateOf(0) }
+    var updateUrl by remember { mutableStateOf(settings.cachedUpdateUrl) }
+    var updateLabel by remember { mutableStateOf(settings.cachedUpdateLabel) }
+    var dismissedUpdate by remember { mutableStateOf(settings.dismissedUpdateLabel) }
+
+    LaunchedEffect(Unit) {
+        UpdateChecker.silentCheckIfDue(ctx)
+        updateUrl = settings.cachedUpdateUrl
+        updateLabel = settings.cachedUpdateLabel
+        dismissedUpdate = settings.dismissedUpdateLabel
+    }
 
     val list = cards ?: return
+    val availableTags = remember(list) {
+        list.flatMap { it.tags }
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .groupingBy { it }
+            .eachCount()
+            .entries
+            .sortedByDescending { it.value }
+            .map { it.key }
+            .take(18)
+    }
+    LaunchedEffect(availableTags) {
+        if (selectedTag != null && availableTags.none { it.equals(selectedTag, ignoreCase = true) }) {
+            selectedTag = null
+        }
+    }
+
     val tasksByCard = remember(activeTasks, suggestedTasks) {
-        (activeTasks.orEmpty() + suggestedTasks.orEmpty())
+        (activeTasks.orEmpty() + suggestedTasks)
             .filter { it.cardId != null }
             .distinctBy { it.id }
             .groupBy { it.cardId!! }
     }
-    val shown = when (filter) {
+    val byType = when (filter) {
         "voice" -> list.filter { it.type == TYPE_VOICE }
         "note" -> list.filter { it.type == TYPE_NOTE }
         "image" -> list.filter { it.type == TYPE_IMAGE }
         else -> list
     }
+    val shown = if (selectedTag == null) byType else byType.filter { c ->
+        c.tags.any { it.equals(selectedTag, ignoreCase = true) }
+    }
     val suggestion = list.firstOrNull { it.suggestion != null }
+    val pendingCalendarItem = remember(allSuggested, calDismissTick, settings.calendarPrompt) {
+        if (!settings.calendarPrompt) null
+        else allSuggested.orEmpty().firstOrNull { !settings.isCalendarPromptDismissed(it.id) }
+    }
 
     Column(Modifier.fillMaxSize()) {
         if (selected.isNotEmpty()) {
@@ -262,15 +333,36 @@ private fun NotesStreamTab(nav: Nav) {
                     )
                 }
             }
-        } else if (settings.showFilters && list.isNotEmpty()) {
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Chip(stringResource(R.string.filter_all), filter == "all") { filter = "all" }
-                Chip(stringResource(R.string.filter_voice), filter == "voice") { filter = "voice" }
-                Chip(stringResource(R.string.filter_notes), filter == "note") { filter = "note" }
-                Chip(stringResource(R.string.filter_images), filter == "image") { filter = "image" }
+        } else if (list.isNotEmpty()) {
+            if (settings.showFilters) {
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Chip(stringResource(R.string.filter_all), filter == "all") { filter = "all" }
+                    Chip(stringResource(R.string.filter_voice), filter == "voice") { filter = "voice" }
+                    Chip(stringResource(R.string.filter_notes), filter == "note") { filter = "note" }
+                    Chip(stringResource(R.string.filter_images), filter == "image") { filter = "image" }
+                }
+            }
+            if (availableTags.isNotEmpty()) {
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    availableTags.forEach { tag ->
+                        val active = selectedTag?.equals(tag, ignoreCase = true) == true
+                        FilterChip(
+                            selected = active,
+                            onClick = {
+                                Haptics.tap(ctx)
+                                selectedTag = if (active) null else tag
+                            },
+                            label = { Text("#$tag", style = MaterialTheme.typography.labelMedium) },
+                            shape = RoundedCornerShape(12.dp),
+                        )
+                    }
+                }
             }
         }
 
@@ -295,11 +387,45 @@ private fun NotesStreamTab(nav: Nav) {
         }
 
         LazyColumn(
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 140.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
-            if (suggestion != null && filter == "all") {
+            if (updateUrl.isNotBlank() && updateLabel.isNotBlank() && updateLabel != dismissedUpdate) {
+                item(key = "github_update_banner") {
+                    UpdateAvailableBanner(
+                        versionLabel = updateLabel,
+                        onDownload = {
+                            runCatching {
+                                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(updateUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            }
+                        },
+                        onDismiss = {
+                            settings.dismissedUpdateLabel = updateLabel
+                            dismissedUpdate = updateLabel
+                        },
+                    )
+                }
+            }
+            if (pendingCalendarItem != null) {
+                item(key = "cal_prompt_${pendingCalendarItem.id}") {
+                    CalendarPromptBanner(
+                        item = pendingCalendarItem,
+                        onAdd = {
+                            settings.dismissCalendarPrompt(pendingCalendarItem.id)
+                            calDismissTick++
+                            repo.confirmItem(pendingCalendarItem.id)?.let { confirmed -> Reminders.schedule(ctx, confirmed) }
+                            val srcCard = pendingCalendarItem.cardId?.let { cid -> list.firstOrNull { it.id == cid } ?: repo.card(cid) }
+                            addToCalendar(ctx, pendingCalendarItem, srcCard)
+                        },
+                        onSkip = {
+                            settings.dismissCalendarPrompt(pendingCalendarItem.id)
+                            calDismissTick++
+                        },
+                    )
+                }
+            }
+            if (suggestion != null && filter == "all" && selectedTag == null) {
                 item(key = "suggestion") { SuggestionBanner(suggestion, nav) }
             }
             items(shown, key = { it.id }) { c ->
@@ -326,6 +452,9 @@ private fun NotesStreamTab(nav: Nav) {
                     onDelete = {
                         repo.moveToTrash(c.id)
                         Toast.makeText(ctx, AppLocale.string(ctx, R.string.moved_to_trash), Toast.LENGTH_SHORT).show()
+                    },
+                    onTagClick = { clickedTag ->
+                        selectedTag = if (selectedTag?.equals(clickedTag, ignoreCase = true) == true) null else clickedTag
                     },
                 )
             }
@@ -910,16 +1039,113 @@ private fun ItemRow(item: PlanItem, onEdit: () -> Unit) {
     }
 }
 
-fun addToCalendar(ctx: Context, item: PlanItem) {
-    val i = Intent(Intent.ACTION_INSERT).setData(android.provider.CalendarContract.Events.CONTENT_URI)
-        .putExtra(android.provider.CalendarContract.Events.TITLE, item.title)
-        .putExtra(android.provider.CalendarContract.Events.EVENT_LOCATION, item.location)
-        .putExtra(android.provider.CalendarContract.EXTRA_EVENT_ALL_DAY, item.allDay)
-    item.start?.let { i.putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME, it) }
-    (item.end ?: item.start?.plus(3_600_000L))?.let { i.putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME, it) }
+@Composable
+fun CalendarPromptBanner(
+    item: PlanItem,
+    onAdd: () -> Unit,
+    onSkip: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val ctx = LocalContext.current
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = cs.primaryContainer.copy(alpha = 0.60f),
+        border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.35f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(15.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Ico.Calendar, cs.primary, 19.dp)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    stringResource(R.string.calendar_prompt_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = cs.onPrimaryContainer,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                item.title + (item.start?.let { " · " + whenLabel(ctx, item) } ?: ""),
+                style = MaterialTheme.typography.bodyMedium,
+                color = cs.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Pill(stringResource(R.string.menu_add_calendar), onAdd)
+                Pill(stringResource(R.string.btn_skip), onSkip, filled = false)
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpdateAvailableBanner(
+    versionLabel: String,
+    onDownload: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = cs.tertiaryContainer.copy(alpha = 0.7f),
+        border = BorderStroke(1.dp, cs.tertiary.copy(alpha = 0.4f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(15.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Ico.Sparkle, cs.onTertiaryContainer, 18.dp)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    stringResource(R.string.update_available_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = cs.onTertiaryContainer,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(Ico.Close, onDismiss, tint = cs.onTertiaryContainer, description = stringResource(R.string.btn_dismiss))
+            }
+            Text(
+                stringResource(R.string.update_available_msg, versionLabel),
+                style = MaterialTheme.typography.bodySmall,
+                color = cs.onTertiaryContainer,
+            )
+            Spacer(Modifier.height(10.dp))
+            Pill(stringResource(R.string.btn_download_update), onDownload)
+        }
+    }
+}
+
+fun addToCalendar(ctx: Context, item: PlanItem, sourceCard: Card? = null) {
+    val card = sourceCard ?: item.cardId?.let { cid -> runCatching { App.instance.repo.card(cid) }.getOrNull() }
+    val desc = buildString {
+        card?.displayTitle?.takeIf { it.isNotBlank() && it != item.title }?.let { append(it) }
+        card?.summary?.takeIf { it.isNotBlank() }?.let {
+            if (isNotEmpty()) append("\n\n")
+            append(it)
+        }
+    }.trim()
+
+    val i = Intent(Intent.ACTION_INSERT)
+        .setData(CalendarContract.Events.CONTENT_URI)
+        .putExtra(CalendarContract.Events.TITLE, item.title)
+    if (desc.isNotBlank()) {
+        i.putExtra(CalendarContract.Events.DESCRIPTION, desc)
+    }
+    if (item.location.isNotBlank()) {
+        i.putExtra(CalendarContract.Events.EVENT_LOCATION, item.location)
+    }
+    if (item.start != null) {
+        i.putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, item.allDay)
+        i.putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, item.start)
+        val endMs = item.end ?: if (item.allDay) item.start + 86_400_000L else item.start + 3_600_000L
+        i.putExtra(CalendarContract.EXTRA_EVENT_END_TIME, endMs)
+    }
     try {
         ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    } catch (e: Exception) {
+    } catch (_: Exception) {
         Toast.makeText(ctx, AppLocale.string(ctx, R.string.err_no_calendar), Toast.LENGTH_SHORT).show()
     }
 }

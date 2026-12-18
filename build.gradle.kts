@@ -66,6 +66,7 @@ android {
         // Accepts -PversionCode=<int> from Gradle / CI (defaults to 1 locally).
         versionCode = resolvedVersionCode
         versionName = "1.5.0"
+        resValue("string", "build_timestamp_ms", System.currentTimeMillis().toString())
         // Measures the rules in mechanics.json inside the installed app (see tools/measure-mechanics.ps1).
         testInstrumentationRunner = "com.craft.capturespace.MeasureRules"
         // On-device engine (llama.cpp + mtmd), CPU only, 64-bit ARM phones only. Other processors
@@ -135,6 +136,7 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
     implementation(project(":whisper"))
     // PDF text extraction (Apache License 2.0); scanned pages go through the picture path instead.

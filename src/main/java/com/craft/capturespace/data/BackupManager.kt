@@ -83,6 +83,8 @@ object BackupManager {
                 writeFileEntry(zip, CAPTURES_PREFIX + f.name, f)
             }
         }
+        app.settings.lastBackupExportMs = System.currentTimeMillis()
+        app.settings.lastBackupReminderNotifiedMs = 0L
         return cardsCount
     }
 

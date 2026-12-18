@@ -20,6 +20,8 @@ import com.craft.capturespace.data.Suggestion
 import com.craft.capturespace.data.TYPE_IMAGE
 import com.craft.capturespace.data.TYPE_NOTE
 import com.craft.capturespace.data.TYPE_VOICE
+import com.craft.capturespace.widget.MindMyloWidgetProvider
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -71,9 +73,25 @@ fun keyMomentWindows(marks: List<Long>, durationMs: Long): List<Pair<Long, Long>
  * concise title, 3-4 concrete bullet points, tags, key details, and actionable tasks/events.
  */
 object Pipeline {
+    data class ProgressInfo(val stage: String, val done: Int, val total: Int)
+
     private val running = mutableSetOf<Long>()
     private val again = mutableSetOf<Long>()
     private val revision = java.util.concurrent.ConcurrentHashMap<Long, Int>()
+    /** Live progress for long chunked meeting transcriptions and Map-Reduce summarisation. */
+    val progress = MutableStateFlow<Map<Long, ProgressInfo>>(emptyMap())
+
+    private fun setProgress(id: Long, stage: String, done: Int, total: Int) {
+        synchronized(progress) {
+            progress.value = progress.value + (id to ProgressInfo(stage, done.coerceAtLeast(1), total.coerceAtLeast(1)))
+        }
+    }
+
+    private fun clearProgress(id: Long) {
+        synchronized(progress) {
+            if (id in progress.value) progress.value = progress.value - id
+        }
+    }
 
     fun enqueue(ctx: Context, id: Long) {
         App.instance.scope.launch { process(ctx.applicationContext, id) }
@@ -124,7 +142,13 @@ object Pipeline {
             return
         }
         if (!updating) repo.setStatus(id, Status.PROCESSING)
-        val limitMs = when (card.type) { TYPE_VOICE -> 25 * 60_000L; TYPE_IMAGE -> 6 * 60_000L; else -> 12 * 60_000L }
+        val isMeetingCard = Meta.isMeeting(card.meta)
+        val limitMs = when {
+            isMeetingCard || (card.type == TYPE_VOICE && card.durationMs >= 4 * 60_000L) -> 90 * 60_000L
+            card.type == TYPE_VOICE -> 25 * 60_000L
+            card.type == TYPE_IMAGE -> 6 * 60_000L
+            else -> 12 * 60_000L
+        }
         val timedOut = java.util.concurrent.atomic.AtomicBoolean(false)
         current = id
         val dog = app.scope.launch { kotlinx.coroutines.delay(limitMs); timedOut.set(true); LocalAi.cancel() }
@@ -162,13 +186,31 @@ object Pipeline {
                     val f = File(card.file ?: throw AiException(AppLocale.string(ctx, R.string.err_missing_audio)))
                     if (!f.exists()) throw AiException(AppLocale.string(ctx, R.string.err_missing_audio))
                     if (card.durationMs in 1 until Limits.MIN_AUDIO_MS) throw AiException(AppLocale.string(ctx, R.string.err_audio_too_short))
-                    val speech = SpeechCheck.check(f.path)
-                    if (speech != null && !speech.speech) throw AiException(AppLocale.string(ctx, R.string.no_speech_detected))
-                    val t = LocalAi.transcribeAudio(ctx, f.path, whisperLanguage())
+                    val useChunked = isMeetingCard || card.durationMs >= 180_000L || f.length() >= 1_800_000L
+                    val t = if (useChunked) {
+                        LocalAi.transcribeAudioChunked(
+                            ctx = ctx,
+                            path = f.path,
+                            durationMs = card.durationMs,
+                            language = whisperLanguage(),
+                            checkCancel = { stopCheck(ctx, id, timedOut) },
+                            onProgress = { done, total -> setProgress(id, "transcribing", done, total) },
+                        )
+                    } else {
+                        val speech = SpeechCheck.check(f.path)
+                        if (speech != null && !speech.speech) throw AiException(AppLocale.string(ctx, R.string.no_speech_detected))
+                        LocalAi.transcribeAudio(ctx, f.path, whisperLanguage())
+                    }
                     if (t.text.isBlank()) throw AiException(AppLocale.string(ctx, R.string.err_no_speech_recognised))
                     transcript = t
-                    val p = voicePrompt(card, t.text, lang);
-                    { extra -> LocalAi.summariseText(ctx, systemPrompt(lang), p + extra, NotesGrammar.MAX_TOKENS, grammar = NotesGrammar.build(true)) }
+                    if (isMeetingCard || t.text.length > 6_500) {
+                        val condensed = mapMeetingTranscript(ctx, t.text, lang, id, timedOut)
+                        val p = meetingMinutesPrompt(card, condensed, lang);
+                        { extra -> LocalAi.summariseText(ctx, systemPrompt(lang), p + extra, NotesGrammar.MAX_TOKENS, grammar = NotesGrammar.build(true)) }
+                    } else {
+                        val p = voicePrompt(card, t.text, lang);
+                        { extra -> LocalAi.summariseText(ctx, systemPrompt(lang), p + extra, NotesGrammar.MAX_TOKENS, grammar = NotesGrammar.build(true)) }
+                    }
                 }
                 else -> {
                     if (card.note.isBlank()) throw AiException(AppLocale.string(ctx, R.string.err_nothing_to_analyse))
@@ -229,6 +271,7 @@ object Pipeline {
             val detail = e.javaClass.simpleName + (e.message?.takeIf { it.isNotBlank() }?.let { ": " + it.take(120) } ?: "")
             fail(AppLocale.string(ctx, R.string.err_analysis_failed, detail), false)
         } finally {
+            clearProgress(id)
             dog.cancel(); current = 0L
             synchronized(stopped) { stopped.remove(id) }
         }
@@ -402,22 +445,48 @@ object Pipeline {
                 highlights.isNotEmpty() -> highlights
                 else -> rawLines
             }
-            val structuredSummary = when {
-                bullets.size >= 2 -> bullets.take(4).joinToString("\n") { "• $it" }
-                bullets.size == 1 -> "• ${bullets[0]}"
-                else -> said
+            val isMeeting = Meta.isMeeting(card.meta)
+            val parsedTopics = NotesCleaner.lines(o.optJSONArray("topics").strings(), dropFiller = false)
+            val parsedMoments = NotesCleaner.lines(o.optJSONArray("key_moments").strings())
+                .filter { m -> bullets.none { b -> TextSearch.normalise(b) == TextSearch.normalise(m) } }
+
+            val structuredSummary = if (isMeeting) {
+                buildMeetingMinutesSummary(
+                    ctx = ctx,
+                    topics = parsedTopics.ifEmpty { bullets.take(3) },
+                    decisions = parsedMoments.ifEmpty { bullets },
+                    actions = actions,
+                )
+            } else {
+                when {
+                    bullets.size >= 2 -> bullets.take(4).joinToString("\n") { "• $it" }
+                    bullets.size == 1 -> "• ${bullets[0]}"
+                    else -> said
+                }
+            }
+
+            val normalizedTags = NotesCleaner.lines(o.optJSONArray("tags").strings(), dropFiller = false)
+                .map { raw ->
+                    raw.removePrefix("#").trim()
+                        .split(Regex("\\s+")).take(2).joinToString("") { w ->
+                            w.replaceFirstChar { ch -> ch.titlecase(activeLoc) }
+                        }
+                }
+                .filter { it.length in 2..22 }
+                .distinctBy { it.lowercase(activeLoc) }
+                .toMutableList()
+            if (isMeeting && normalizedTags.none { it.equals(activeAiLang().meetingTag, ignoreCase = true) }) {
+                normalizedTags.add(0, activeAiLang().meetingTag)
             }
 
             put("summary", postText ?: if (narrates && link?.ok == true) (link.description?.take(240) ?: link.title ?: structuredSummary) else structuredSummary)
-            put("tags", Json.strings(NotesCleaner.lines(o.optJSONArray("tags").strings(), dropFiller = false).map { it.removePrefix("#").trim() }.filter { it.isNotEmpty() }.take(6)))
+            put("tags", Json.strings(normalizedTags.take(3)))
             put("details", Json.details(details))
             put("actions", Json.strings(actions))
             if (card.type == TYPE_VOICE) {
                 put("transcript", o.optString("transcript").trim())
-                put("topics", Json.strings(NotesCleaner.lines(o.optJSONArray("topics").strings(), dropFiller = false)))
-                val moments = NotesCleaner.lines(o.optJSONArray("key_moments").strings())
-                    .filter { m -> bullets.none { b -> TextSearch.normalise(b) == TextSearch.normalise(m) } }
-                put("key_moments", Json.strings(moments))
+                put("topics", Json.strings(parsedTopics))
+                put("key_moments", Json.strings(parsedMoments))
             } else {
                 put("key_moments", Json.strings(emptyList()))
             }
@@ -450,7 +519,86 @@ object Pipeline {
             repo.addItem("event", title, start?.first, endMs, allDay, e.optString("location").trim(), card.id, suggested = true)
         }
 
+        MindMyloWidgetProvider.refreshAll(ctx)
         repo.card(card.id)?.let { Notifications.ready(ctx, it) }
+    }
+
+    private fun buildMeetingMinutesSummary(
+        ctx: Context,
+        topics: List<String>,
+        decisions: List<String>,
+        actions: List<String>,
+    ): String = buildString {
+        val topicsHdr = AppLocale.string(ctx, R.string.meeting_sec_topics)
+        val decisionsHdr = AppLocale.string(ctx, R.string.meeting_sec_decisions)
+        val actionsHdr = AppLocale.string(ctx, R.string.meeting_sec_actions)
+
+        if (topics.isNotEmpty()) {
+            append("📌 ").append(topicsHdr).append(":\n")
+            topics.take(5).forEach { append("• ").append(it).append('\n') }
+        }
+        if (decisions.isNotEmpty()) {
+            if (isNotEmpty()) append('\n')
+            append("🤝 ").append(decisionsHdr).append(":\n")
+            decisions.take(5).forEach { append("• ").append(it).append('\n') }
+        }
+        if (actions.isNotEmpty()) {
+            if (isNotEmpty()) append('\n')
+            append("✅ ").append(actionsHdr).append(":\n")
+            actions.take(6).forEach { append("• ").append(it).append('\n') }
+        }
+    }.trim()
+
+    /**
+     * Map-Reduce Phase 1 (Map): condenses a multi-chunk meeting transcript segment by segment
+     * so Qwen's context window never overflows even on 1–3 hour meetings.
+     */
+    private fun mapMeetingTranscript(
+        ctx: Context,
+        transcript: String,
+        lang: AiLangSpec,
+        cardId: Long,
+        timedOut: java.util.concurrent.atomic.AtomicBoolean,
+    ): String {
+        val clean = transcript.trim()
+        if (clean.length <= 5_200) {
+            setProgress(cardId, "summarising", 1, 1)
+            return clean
+        }
+        val chunks = Chunker.split(clean, 3_200)
+        val sb = StringBuilder()
+        for ((idx, chunk) in chunks.withIndex()) {
+            stopCheck(ctx, cardId, timedOut)
+            setProgress(cardId, "summarising", idx + 1, chunks.size + 1)
+            val partNote = LocalAi.summariseText(
+                ctx,
+                systemPrompt(lang),
+                "Summarise segment ${idx + 1}/${chunks.size} of a meeting transcript in ${lang.englishName} (${lang.nativeDirective}). " +
+                    "Write 3-4 short factual bullet points keeping main topics, concrete decisions agreed, names, dates, numbers and tasks/action items. Invent nothing.\n" +
+                    "\"\"\"\n$chunk\n\"\"\"",
+                220,
+            )
+            sb.append("--- Segment ${idx + 1}/${chunks.size} ---\n")
+                .append(NotesCleaner.text(partNote).take(700))
+                .append("\n\n")
+        }
+        setProgress(cardId, "summarising", chunks.size + 1, chunks.size + 1)
+        return sb.toString().take(8_500)
+    }
+
+    private fun meetingMinutesPrompt(card: Card, condensedTranscript: String, lang: AiLangSpec): String {
+        val fmt = { ms: Long -> "%d:%02d".format(ms / 60000, (ms / 1000) % 60) }
+        val windows = keyMomentWindows(card.marks, card.durationMs)
+        val marks = if (windows.isEmpty()) "" else
+            "\nImportant flagged timestamps: " + windows.joinToString(", ") { (a, b) -> "${fmt(a)}-${fmt(b)}" } + "."
+        return """This is a meeting recording transcript / multi-part meeting digest.
+Generate structured Meeting Minutes (Protokół ze spotkania) strictly in ${lang.englishName}:
+1) "title": concise meeting title in ${lang.englishName} (2-5 words).
+2) "topics": list of 2-5 MAIN TOPICS discussed in ${lang.englishName} (short phrases).
+3) "key_moments": list of concrete DECISIONS MADE & key agreements in ${lang.englishName} (1 short sentence each).$marks
+4) "summary": 3-4 key executive bullet points in ${lang.englishName}, each starting with "• ".
+5) "action_items" & "tasks": concrete ACTION ITEMS / tasks agreed during the meeting in ${lang.englishName} (or [] if none).
+""" + "\"\"\"\n${condensedTranscript.take(8_500)}\n\"\"\"\n" + common(card, lang, source = card.note + "\n" + condensedTranscript)
     }
 
     private fun itOrTitle(t: JSONObject): String = t.optString("title")
@@ -607,6 +755,8 @@ ${ctxText.take(9000)}"""
         val englishName: String,
         val nativeDirective: String,
         val detailExamples: String,
+        val tagExamples: String,
+        val meetingTag: String,
         val photoLabels: Triple<String, String, String>,
     )
 
@@ -616,6 +766,8 @@ ${ctxText.take(9000)}"""
             englishName = "Polish",
             nativeDirective = "ZAWSZE odpowiadaj wyłącznie w naturalnym, poprawnym języku polskim (wszystkie wartości tekstowe JSON muszą być po polsku, nawet gdy materiał źródłowy jest w innym języku).",
             detailExamples = "Data, Godzina, Miejsce, Kwota, Osoby, Telefon, Kod",
+            tagExamples = "Praca, Dom, Pomysł, Zakupy, Spotkanie, Finanse, Zdrowie",
+            meetingTag = "Spotkanie",
             photoLabels = Triple("Obiekty", "Osoby", "Miejsce"),
         )
         "de" -> AiLangSpec(
@@ -623,6 +775,8 @@ ${ctxText.take(9000)}"""
             englishName = "German",
             nativeDirective = "Antworte IMMER ausschließlich auf natürlichem, korrektem Deutsch (alle JSON-Textwerte müssen auf Deutsch sein).",
             detailExamples = "Datum, Uhrzeit, Ort, Betrag, Personen, Telefon, Code",
+            tagExamples = "Arbeit, Zuhause, Idee, Einkauf, Treffen, Finanzen, Gesundheit",
+            meetingTag = "Treffen",
             photoLabels = Triple("Objekte", "Personen", "Ort"),
         )
         "es" -> AiLangSpec(
@@ -630,6 +784,8 @@ ${ctxText.take(9000)}"""
             englishName = "Spanish",
             nativeDirective = "Responde SIEMPRE únicamente en español natural y claro (todos los valores de texto del JSON deben estar en español).",
             detailExamples = "Fecha, Hora, Lugar, Importe, Personas, Teléfono, Código",
+            tagExamples = "Trabajo, Casa, Idea, Compras, Reunión, Finanzas, Salud",
+            meetingTag = "Reunión",
             photoLabels = Triple("Objetos", "Personas", "Lugar"),
         )
         "fr" -> AiLangSpec(
@@ -637,6 +793,8 @@ ${ctxText.take(9000)}"""
             englishName = "French",
             nativeDirective = "Réponds TOUJOURS uniquement en français naturel et précis (toutes les valeurs texte du JSON doivent être en français).",
             detailExamples = "Date, Heure, Lieu, Montant, Personnes, Téléphone, Code",
+            tagExamples = "Travail, Maison, Idée, Courses, Réunion, Finances, Santé",
+            meetingTag = "Réunion",
             photoLabels = Triple("Objets", "Personnes", "Lieu"),
         )
         "uk" -> AiLangSpec(
@@ -644,6 +802,8 @@ ${ctxText.take(9000)}"""
             englishName = "Ukrainian",
             nativeDirective = "ЗАВЖДИ відповідай виключно природною українською мовою (усі текстові значення JSON мають бути українською).",
             detailExamples = "Дата, Час, Місце, Сума, Особи, Телефон, Код",
+            tagExamples = "Робота, Дім, Ідея, Покупки, Зустріч, Фінанси, Здоров'я",
+            meetingTag = "Зустріч",
             photoLabels = Triple("Об'єкти", "Особи", "Місце"),
         )
         else -> AiLangSpec(
@@ -651,6 +811,8 @@ ${ctxText.take(9000)}"""
             englishName = "English",
             nativeDirective = "ALWAYS respond strictly in natural, concise English (all JSON text values must be in English).",
             detailExamples = "Date, Time, Place, Amount, People, Phone, Code",
+            tagExamples = "Work, Home, Idea, Shopping, Meeting, Finance, Health",
+            meetingTag = "Meeting",
             photoLabels = Triple("Objects", "People", "Place"),
         )
     }
@@ -659,7 +821,7 @@ ${ctxText.take(9000)}"""
         "You are an intelligent personal notes assistant running on-device. " +
             "${lang.nativeDirective} " +
             "Never rewrite a whole monologue or long source text. Instead, extract the essence in ${lang.englishName}: " +
-            "a very short concrete title (2-5 words), a concise summary of 3-4 concrete bullet points, and a list of actionable tasks/reminders if present. " +
+            "a very short concrete title (2-5 words), a concise summary of 3-4 concrete bullet points, 1-2 short thematic category tags, and a list of actionable tasks/reminders if present. " +
             "State only facts present in the source — never invent dates, names, numbers or tasks. Leave empty (\"\" or []) rather than guessing."
 
     private fun today(): String =
@@ -682,7 +844,7 @@ Reply with ONLY one single-line JSON object (no indentation, no markdown fences)
 - "title": very short, concrete title in ${lang.englishName} (2-5 words, no trailing period).
 - "summary": concise summary in ${lang.englishName} formatted as 3-4 most important concrete bullet points separated by \n, each starting with "• " (e.g. "• First key point\n• Second key point\n• Third key point").
 - "highlights": array of 3-4 short, concrete key points in ${lang.englishName} (no filler).
-- "tags": up to 4 short single-word category tags in ${lang.englishName}.
+- "tags": 1-2 short, consistent single-word thematic tags in ${lang.englishName} without '#' (e.g. ${lang.tagExamples}).
 - "details": key facts in ${lang.englishName} as {"label": ..., "value": ...} (e.g. ${lang.detailExamples}). Max 6 rows; omit empty values.
 - "action_items": list of concrete reminders / to-do items in ${lang.englishName} (only if a task, request, deadline or reminder appears in the content; otherwise []).
 - "tasks": those same concrete tasks/reminders in ${lang.englishName} as {"title": ..., "due": "yyyy-MM-ddTHH:mm" or "yyyy-MM-dd" or ""}; set "due" ONLY when a date/time is stated, else "". If no tasks, [].

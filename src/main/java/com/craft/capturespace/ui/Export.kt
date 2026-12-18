@@ -1,5 +1,7 @@
 package com.craft.capturespace.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -17,6 +19,7 @@ import com.craft.capturespace.App
 import com.craft.capturespace.AppLocale
 import com.craft.capturespace.R
 import com.craft.capturespace.data.Card
+import com.craft.capturespace.data.PlanItem
 import com.craft.capturespace.data.TYPE_IMAGE
 import com.craft.capturespace.data.TYPE_VOICE
 import java.io.File
@@ -56,6 +59,54 @@ object Export {
         if (c.note.isNotBlank()) append("## ").append(AppLocale.stringOrFallback(R.string.export_note, "Note")).append("\n\n").append(c.note).append("\n\n")
         if (c.transcript.isNotBlank()) append("## ").append(AppLocale.stringOrFallback(R.string.export_transcript, "Transcript")).append("\n\n").append(c.transcript).append("\n\n")
         if (c.tags.isNotEmpty()) append(c.tags.joinToString(" ") { "#" + it.replace(' ', '_') }).append('\n')
+    }
+
+    /**
+     * Clean, concise plain-text summary (title + bullet points + tasks + tags, WITHOUT raw long transcript),
+     * ready to paste or share into WhatsApp, Slack, Signal or email in one click.
+     */
+    fun summaryOnlyText(ctx: Context, c: Card, items: List<PlanItem> = emptyList()): String = buildString {
+        append(c.displayTitle.trim())
+        val body = c.summary.trim().ifBlank { c.note.trim().take(600) }
+        if (body.isNotBlank() && body != c.displayTitle.trim()) {
+            append("\n\n").append(body)
+        }
+        val taskLines = if (items.isNotEmpty()) {
+            items.map { item -> (if (item.done) "☑ " else "☐ ") + item.title.trim() }
+        } else {
+            c.actions.map { act -> "☐ " + act.trim() }
+        }
+        if (taskLines.isNotEmpty()) {
+            append("\n\n").append(AppLocale.string(ctx, R.string.export_actions)).append(":\n")
+            taskLines.forEach { append(it).append('\n') }
+        }
+        if (c.tags.isNotEmpty()) {
+            if (!endsWith("\n")) append('\n')
+            append('\n').append(c.tags.joinToString(" ") { "#" + it.trim().replace(' ', '_') })
+        }
+    }.trim()
+
+    fun copySummary(ctx: Context, c: Card, items: List<PlanItem> = emptyList()) {
+        val text = summaryOnlyText(ctx, c, items)
+        val cm = ctx.getSystemService(ClipboardManager::class.java)
+        cm?.setPrimaryClip(ClipData.newPlainText(c.displayTitle, text))
+        toast(ctx, AppLocale.string(ctx, R.string.summary_copied_toast))
+    }
+
+    fun shareSummary(ctx: Context, c: Card, items: List<PlanItem> = emptyList()) {
+        val text = summaryOnlyText(ctx, c, items)
+        val i = Intent(Intent.ACTION_SEND)
+            .setType("text/plain")
+            .putExtra(Intent.EXTRA_SUBJECT, c.displayTitle)
+            .putExtra(Intent.EXTRA_TEXT, text)
+        try {
+            ctx.startActivity(
+                Intent.createChooser(i, AppLocale.string(ctx, R.string.btn_share_summary))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        } catch (_: Exception) {
+            toast(ctx, AppLocale.string(ctx, R.string.export_share_failed))
+        }
     }
 
     fun share(ctx: Context, c: Card) {

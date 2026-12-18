@@ -213,6 +213,66 @@ object LocalAi {
         }
     }
 
+    /**
+     * Memory-safe chunked speech-to-text for long Meeting Mode recordings:
+     * decodes 4-minute segments one by one and transcribes them sequentially with live progress callbacks,
+     * freeing Whisper cleanly at the end so Qwen has full RAM for Map-Reduce meeting minutes.
+     */
+    fun transcribeAudioChunked(
+        ctx: Context,
+        path: String,
+        durationMs: Long = 0L,
+        language: String = AppLocale.resolveWhisperLanguage(),
+        checkCancel: () -> Unit = {},
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+    ): Transcript {
+        val parts = ArrayList<String>()
+        var detectedLang = ""
+        try {
+            AudioDecode.decodeChunks16kMono(path, knownDurationMs = durationMs) { idx, approxTotal, startSec, chunkPcm ->
+                checkCancel()
+                onProgress(idx + 1, approxTotal)
+                val piece = synchronized(lock) {
+                    val handle = ensureWhisper(ctx)
+                    busyHandle = handle to "whisper"
+                    try {
+                        val t0 = SystemClock.elapsedRealtime()
+                        val raw = String(NativeWhisper.nativeTranscribe(handle, chunkPcm, language, threads()), Charsets.UTF_8)
+                        Log.i(TAG, "meeting chunk ${idx + 1}/$approxTotal (${chunkPcm.size / AudioDecode.RATE}s) in ${SystemClock.elapsedRealtime() - t0} ms; ${memLine()}")
+                        Transcript(raw.substringBefore('\n'), raw.substringAfter('\n', "").trim())
+                    } catch (e: RuntimeException) {
+                        throw AiException(e.message ?: AppLocale.string(ctx, R.string.err_speech_failed))
+                    } finally {
+                        busyHandle = 0L to ""
+                    }
+                }
+                if (detectedLang.isBlank() && piece.language.isNotBlank()) detectedLang = piece.language
+                if (piece.text.isNotBlank()) {
+                    if (approxTotal > 1) {
+                        val mm = startSec / 60
+                        val ss = startSec % 60
+                        parts += "[%02d:%02d] %s".format(mm, ss, piece.text)
+                    } else {
+                        parts += piece.text
+                    }
+                }
+            }
+        } catch (e: AiException) {
+            throw e
+        } catch (e: Exception) {
+            throw AiException(AppLocale.string(ctx, R.string.err_audio_decode, e.javaClass.simpleName))
+        } finally {
+            synchronized(lock) {
+                if (whisper != 0L) {
+                    NativeWhisper.nativeFree(whisper)
+                    whisper = 0L
+                    loadedSpeechLocal = ""
+                }
+            }
+        }
+        return Transcript(detectedLang, parts.joinToString("\n\n").trim())
+    }
+
     fun cancel() {
         val (h, kind) = busyHandle
         if (h == 0L) return

@@ -27,6 +27,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -42,9 +44,11 @@ import com.craft.capturespace.ai.LocalAi
 import com.craft.capturespace.ai.Models
 import com.craft.capturespace.capture.CaptureActivity
 import com.craft.capturespace.data.BackupManager
+import com.craft.capturespace.data.BackupReminderWorker
 import com.craft.capturespace.data.InvalidBackupException
 import com.craft.capturespace.data.Notifications
 import com.craft.capturespace.data.Reminders
+import com.craft.capturespace.data.UpdateChecker
 import com.craft.capturespace.shortcuts.CaptureTile
 import com.craft.capturespace.shortcuts.EdgePanelService
 import com.craft.capturespace.shortcuts.Haptics
@@ -52,6 +56,8 @@ import com.craft.capturespace.shortcuts.KeyService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.DateFormat
+import java.util.Date
 import kotlin.math.roundToInt
 
 private const val URL_SUPPI_PL = "https://suppi.pl/filmowca"
@@ -96,11 +102,31 @@ fun SettingsScreen(
     var edgeSide by remember { mutableStateOf(s.edgeSide) }
     var edgePos by remember { mutableIntStateOf(s.edgePositionPercent) }
     var edgeTrans by remember { mutableIntStateOf(s.edgeTransparency) }
+    var edgeOrder by remember { mutableStateOf(s.orderedAllEdgeActions()) }
+    var edgeEnabled by remember { mutableStateOf(s.enabledEdgeActions().toSet()) }
     var disclose by remember { mutableStateOf(false) }
     var notif by remember { mutableStateOf(s.notificationShortcut) }
     var assist by remember { mutableStateOf(s.assistAction) }
     var reminders by remember { mutableStateOf(s.reminders) }
     var lead by remember { mutableIntStateOf(s.reminderLeadMinutes) }
+    var calPrompt by remember { mutableStateOf(s.calendarPrompt) }
+    var backupRem90 by remember { mutableStateOf(s.quarterlyBackupReminder) }
+    var lastBackupMs by remember(tick) { mutableLongStateOf(s.lastBackupExportMs) }
+    var autoUpdate by remember { mutableStateOf(s.autoUpdateCheck) }
+    var checkingUpdate by remember { mutableStateOf(false) }
+    var updateStatusMsg by remember { mutableStateOf<String?>(null) }
+    var updateIsError by remember { mutableStateOf(false) }
+    var updateAvailUrl by remember(tick) { mutableStateOf(s.cachedUpdateUrl) }
+    var updateAvailLbl by remember(tick) { mutableStateOf(s.cachedUpdateLabel) }
+
+    val scrollState = rememberScrollState()
+    var backupGroupY by remember { mutableIntStateOf(0) }
+    LaunchedEffect(nav.openSettingsSection, backupGroupY) {
+        if (nav.openSettingsSection == "backup" && backupGroupY > 0) {
+            scrollState.animateScrollTo(backupGroupY)
+            nav.openSettingsSection = null
+        }
+    }
 
     LaunchedEffect(tick) {
         val allowed = SysSettings.canDrawOverlays(ctx)
@@ -136,6 +162,7 @@ fun SettingsScreen(
                         backupBusy = false
                         backupIsError = false
                         backupStatus = okMsg
+                        lastBackupMs = s.lastBackupExportMs
                         Toast.makeText(ctx, okMsg, Toast.LENGTH_LONG).show()
                     }
                 } catch (e: Exception) {
@@ -162,7 +189,7 @@ fun SettingsScreen(
         Column(
             Modifier
                 .weight(1f)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .padding(horizontal = 16.dp),
         ) {
             // ---------------- 1. Golden "Buy me a coffee" Support Card (very top of Settings) ----------------
@@ -247,7 +274,10 @@ fun SettingsScreen(
             }
 
             // ---------------- 4. Backup & Data Transfer (.zip) ----------------
-            Group(stringResource(R.string.settings_backup_section)) {
+            Group(
+                title = stringResource(R.string.settings_backup_section),
+                modifier = Modifier.onGloballyPositioned { backupGroupY = it.positionInParent().y.toInt() },
+            ) {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = cs.errorContainer,
@@ -290,6 +320,17 @@ fun SettingsScreen(
                     color = cs.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall,
                 )
+                if (lastBackupMs > 0L) {
+                    val formatted = remember(lastBackupMs) {
+                        DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(lastBackupMs))
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        stringResource(R.string.settings_backup_last_fmt, formatted),
+                        color = cs.primary,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
                 Spacer(Modifier.height(12.dp))
                 Pill(
                     text = stringResource(R.string.btn_export_backup),
@@ -316,6 +357,18 @@ fun SettingsScreen(
                         color = if (backupIsError) cs.error else cs.primary,
                         style = MaterialTheme.typography.bodySmall,
                     )
+                }
+                Spacer(Modifier.height(10.dp))
+                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.45f))
+                Spacer(Modifier.height(4.dp))
+                Toggle(
+                    stringResource(R.string.settings_backup_reminder_90d),
+                    stringResource(R.string.settings_backup_reminder_90d_sub),
+                    backupRem90,
+                ) {
+                    backupRem90 = it
+                    s.quarterlyBackupReminder = it
+                    BackupReminderWorker.sync(ctx)
                 }
             }
 
@@ -444,6 +497,130 @@ fun SettingsScreen(
                     },
                     valueRange = 0f..80f,
                 )
+                Spacer(Modifier.height(10.dp))
+                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.45f))
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    stringResource(R.string.settings_edge_sectors_title),
+                    color = cs.onSurface,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    stringResource(R.string.settings_edge_sectors_sub),
+                    color = cs.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Spacer(Modifier.height(10.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    edgeOrder.forEachIndexed { idx, actionId ->
+                        val isEnabled = actionId in edgeEnabled
+                        val (ico, labelRes, subRes) = when (actionId) {
+                            "voice" -> Triple(Ico.Mic, R.string.edge_action_voice, R.string.shortcut_voice)
+                            "screen" -> Triple(Ico.Screen, R.string.edge_action_screen, R.string.shortcut_screen)
+                            "note" -> Triple(Ico.Note, R.string.edge_action_note, R.string.shortcut_note)
+                            else -> Triple(Ico.Camera, R.string.edge_action_camera, R.string.shortcut_photo)
+                        }
+                        val toggleAction: () -> Unit = {
+                            if (!isEnabled) {
+                                val next = edgeEnabled + actionId
+                                edgeEnabled = next
+                                s.saveEdgeActionsConfig(edgeOrder, next)
+                                Haptics.tap(ctx)
+                            } else if (edgeEnabled.size > 1) {
+                                val next = edgeEnabled - actionId
+                                edgeEnabled = next
+                                s.saveEdgeActionsConfig(edgeOrder, next)
+                                Haptics.tap(ctx)
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (isEnabled) cs.surfaceContainerHigh else cs.surfaceContainerLow,
+                            border = BorderStroke(
+                                1.dp,
+                                if (isEnabled) cs.primary.copy(alpha = 0.35f) else cs.outlineVariant.copy(alpha = 0.35f),
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { toggleAction() },
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Checkbox(
+                                    checked = isEnabled,
+                                    onCheckedChange = { toggleAction() },
+                                    enabled = !isEnabled || edgeEnabled.size > 1,
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Icon(
+                                    ico,
+                                    tint = if (isEnabled) cs.primary else cs.onSurfaceVariant,
+                                    size = 20.dp,
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        stringResource(labelRes),
+                                        color = if (isEnabled) cs.onSurface else cs.onSurfaceVariant,
+                                        style = MaterialTheme.typography.titleSmall,
+                                    )
+                                    Text(
+                                        stringResource(subRes),
+                                        color = cs.onSurfaceVariant,
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        if (idx > 0) {
+                                            val list = edgeOrder.toMutableList()
+                                            val tmp = list[idx - 1]
+                                            list[idx - 1] = list[idx]
+                                            list[idx] = tmp
+                                            edgeOrder = list
+                                            s.saveEdgeActionsConfig(list, edgeEnabled)
+                                            Haptics.tap(ctx)
+                                        }
+                                    },
+                                    enabled = idx > 0,
+                                    modifier = Modifier.size(34.dp),
+                                ) {
+                                    Icon(
+                                        Ico.ArrowUp,
+                                        tint = if (idx > 0) cs.onSurface else cs.onSurfaceVariant.copy(alpha = 0.35f),
+                                        size = 18.dp,
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        if (idx < edgeOrder.lastIndex) {
+                                            val list = edgeOrder.toMutableList()
+                                            val tmp = list[idx + 1]
+                                            list[idx + 1] = list[idx]
+                                            list[idx] = tmp
+                                            edgeOrder = list
+                                            s.saveEdgeActionsConfig(list, edgeEnabled)
+                                            Haptics.tap(ctx)
+                                        }
+                                    },
+                                    enabled = idx < edgeOrder.lastIndex,
+                                    modifier = Modifier.size(34.dp),
+                                ) {
+                                    Icon(
+                                        Ico.ArrowDown,
+                                        tint = if (idx < edgeOrder.lastIndex) cs.onSurface else cs.onSurfaceVariant.copy(alpha = 0.35f),
+                                        size = 18.dp,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             // ---------------- 7. Capture Shortcuts ----------------
@@ -652,6 +829,14 @@ fun SettingsScreen(
                         lead = it.toInt(); s.reminderLeadMinutes = lead; Reminders.rescheduleAll(ctx)
                     }
                 }
+                Toggle(
+                    stringResource(R.string.settings_calendar_prompt),
+                    stringResource(R.string.settings_calendar_prompt_sub),
+                    calPrompt,
+                ) {
+                    calPrompt = it
+                    s.calendarPrompt = it
+                }
             }
 
             // ---------------- 10. Storage & Trash ----------------
@@ -665,10 +850,100 @@ fun SettingsScreen(
                 ) { nav.push(Screen.Trash) }
             }
 
-            // ---------------- 11. About & Open-Source Fork Note (very bottom) ----------------
+            // ---------------- 11. Updates & About (very bottom) ----------------
             Group(stringResource(R.string.settings_about_section)) {
-                Text(stringResource(R.string.app_name) + " " + versionName(ctx), color = cs.onSurface, style = MaterialTheme.typography.titleSmall)
-                Spacer(Modifier.height(4.dp))
+                Text(
+                    stringResource(R.string.app_name) + " " + versionName(ctx),
+                    color = cs.onSurface,
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Spacer(Modifier.height(10.dp))
+                Pill(
+                    text = if (checkingUpdate) stringResource(R.string.update_checking) else stringResource(R.string.btn_check_updates),
+                    onClick = {
+                        checkingUpdate = true
+                        updateIsError = false
+                        updateStatusMsg = null
+                        scope.launch {
+                            when (val res = UpdateChecker.checkNow(ctx)) {
+                                is UpdateChecker.Outcome.UpdateAvailable -> {
+                                    checkingUpdate = false
+                                    updateAvailUrl = res.downloadUrl
+                                    updateAvailLbl = res.versionLabel
+                                    updateStatusMsg = AppLocale.string(ctx, R.string.update_available_msg, res.versionLabel)
+                                }
+                                is UpdateChecker.Outcome.UpToDate -> {
+                                    checkingUpdate = false
+                                    updateAvailUrl = ""
+                                    updateAvailLbl = ""
+                                    updateStatusMsg = AppLocale.string(ctx, R.string.update_up_to_date_fmt, res.currentVersion)
+                                }
+                                is UpdateChecker.Outcome.Error -> {
+                                    checkingUpdate = false
+                                    updateIsError = true
+                                    updateStatusMsg = AppLocale.string(ctx, R.string.update_check_failed_fmt, res.message)
+                                }
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    filled = false,
+                    enabled = !checkingUpdate,
+                )
+                if (checkingUpdate) {
+                    Spacer(Modifier.height(8.dp))
+                    LinearProgressIndicator(Modifier.fillMaxWidth().clip(RoundedCornerShape(50)))
+                }
+                if (updateAvailUrl.isNotBlank()) {
+                    Spacer(Modifier.height(10.dp))
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = cs.primaryContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(Modifier.padding(14.dp)) {
+                            Text(
+                                stringResource(R.string.update_available_title),
+                                color = cs.onPrimaryContainer,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                stringResource(R.string.update_available_msg, updateAvailLbl.ifBlank { "mindmylo-latest" }),
+                                color = cs.onPrimaryContainer,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Pill(
+                                text = stringResource(R.string.btn_download_update),
+                                onClick = { open(ctx, Intent(Intent.ACTION_VIEW, Uri.parse(updateAvailUrl))) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                } else {
+                    updateStatusMsg?.let { msg ->
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            msg,
+                            color = if (updateIsError) cs.error else cs.primary,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Toggle(
+                    stringResource(R.string.settings_auto_update),
+                    stringResource(R.string.settings_auto_update_sub),
+                    autoUpdate,
+                ) {
+                    autoUpdate = it
+                    s.autoUpdateCheck = it
+                }
+                Spacer(Modifier.height(10.dp))
+                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.45f))
+                Spacer(Modifier.height(10.dp))
                 Text(stringResource(R.string.settings_about_fork_note), color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
             Spacer(Modifier.height(40.dp))
@@ -711,10 +986,17 @@ fun SettingsScreen(
                                     edgeSide = s.edgeSide
                                     edgePos = s.edgePositionPercent
                                     edgeTrans = s.edgeTransparency
+                                    edgeOrder = s.orderedAllEdgeActions()
+                                    edgeEnabled = s.enabledEdgeActions().toSet()
                                     notif = s.notificationShortcut
                                     assist = s.assistAction
                                     reminders = s.reminders
                                     lead = s.reminderLeadMinutes
+                                    calPrompt = s.calendarPrompt
+                                    backupRem90 = s.quarterlyBackupReminder
+                                    lastBackupMs = s.lastBackupExportMs
+                                    autoUpdate = s.autoUpdateCheck
+                                    BackupReminderWorker.sync(ctx)
                                     onTheme(s.theme)
                                     onDynamicColors(s.dynamicColors)
                                     appLang = restoredLang
@@ -896,18 +1178,20 @@ private fun requestOverlayPermission(ctx: Context) {
 }
 
 @Composable
-private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
+private fun Group(title: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val cs = MaterialTheme.colorScheme
-    Spacer(Modifier.height(18.dp))
-    SectionLabel(title, Modifier.padding(start = 6.dp, bottom = 8.dp))
-    Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = LocalTones.current.card,
-        border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.45f)),
-        tonalElevation = 1.dp,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(16.dp), content = content)
+    Column(modifier) {
+        Spacer(Modifier.height(18.dp))
+        SectionLabel(title, Modifier.padding(start = 6.dp, bottom = 8.dp))
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = LocalTones.current.card,
+            border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.45f)),
+            tonalElevation = 1.dp,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(Modifier.padding(16.dp), content = content)
+        }
     }
 }
 

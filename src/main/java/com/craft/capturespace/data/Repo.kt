@@ -82,10 +82,11 @@ class Repo(private val ctx: Context) {
     @Volatile private var helper: Db = Db(ctx)
     @Volatile private var db: SQLiteDatabase = helper.writableDatabase
 
-    /** Bumped on every change so screens reload. */
+    /** Bumped on every change so screens and Home Screen AppWidget reload. */
     val changes = MutableStateFlow(0)
     fun bump() {
         synchronized(changes) { changes.value = changes.value + 1 }
+        com.craft.capturespace.widget.MindMyloWidgetProvider.refreshAll(ctx)
     }
 
     /** Flushes WAL frames into the main `space.db` file before creating a `.zip` backup. */

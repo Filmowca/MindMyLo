@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.sp
 import com.craft.capturespace.App
 import com.craft.capturespace.AppLocale
 import com.craft.capturespace.R
+import com.craft.capturespace.ai.Pipeline
 import com.craft.capturespace.data.Card
 import com.craft.capturespace.data.Meta
 import com.craft.capturespace.data.PlanItem
@@ -86,7 +87,7 @@ fun <T> repoState(vararg keys: Any?, load: (Repo) -> T): State<T?> {
 
 // ---------- ikony wektorowe ----------
 
-enum class Ico { Mic, Camera, Image, Note, Screen, Stop, Pause, Play, Flag, Back, Search, Gear, More, Plus, Check, Trash, Share, Close, Calendar, Folder, Sparkle, Restore, Edit, Coffee, Warning }
+enum class Ico { Mic, Camera, Image, Note, Screen, Stop, Pause, Play, Flag, Back, Search, Gear, More, Plus, Check, Trash, Share, Close, Calendar, Folder, Sparkle, Restore, Edit, Coffee, Warning, Copy, ArrowUp, ArrowDown }
 
 @Composable
 fun Icon(kind: Ico, tint: Color = MaterialTheme.colorScheme.onSurface, size: Dp = 22.dp, modifier: Modifier = Modifier) {
@@ -207,6 +208,21 @@ private fun DrawScope.drawIco(k: Ico, c: Color) {
             drawPath(tri, c, style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
             line(0.50f, 0.39f, 0.50f, 0.59f)
             drawCircle(c, 0.055f * w, Offset(0.50f * w, 0.71f * w))
+        }
+        Ico.Copy -> {
+            drawRoundRect(c, Offset(0.32f * w, 0.28f * w), Size(0.50f * w, 0.56f * w), CornerRadius(0.09f * w), style = st)
+            line(0.20f, 0.66f, 0.20f, 0.22f)
+            line(0.20f, 0.22f, 0.62f, 0.22f)
+        }
+        Ico.ArrowUp -> {
+            line(0.50f, 0.80f, 0.50f, 0.22f)
+            line(0.26f, 0.44f, 0.50f, 0.20f)
+            line(0.74f, 0.44f, 0.50f, 0.20f)
+        }
+        Ico.ArrowDown -> {
+            line(0.50f, 0.20f, 0.50f, 0.78f)
+            line(0.26f, 0.56f, 0.50f, 0.80f)
+            line(0.74f, 0.56f, 0.50f, 0.80f)
         }
     }
 }
@@ -422,14 +438,29 @@ fun durationLabel(ms: Long): String {
 @Composable
 fun StatusLine(card: Card) {
     val cs = MaterialTheme.colorScheme
+    val progressMap by Pipeline.progress.collectAsState()
+    val prog = progressMap[card.id]
     when (card.status) {
-        Status.PENDING, Status.PROCESSING -> Row(verticalAlignment = Alignment.CenterVertically) {
-            Pulse(); Spacer(Modifier.width(6.dp))
-            Text(
-                if (card.type == TYPE_VOICE) stringResource(R.string.status_summarising) else stringResource(R.string.status_analysing),
-                style = MaterialTheme.typography.bodySmall,
-                color = cs.primary,
-            )
+        Status.PENDING, Status.PROCESSING -> Column(Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Pulse(); Spacer(Modifier.width(6.dp))
+                val label = when {
+                    prog != null && prog.stage == "transcribing" && prog.total > 1 ->
+                        stringResource(R.string.meeting_progress_transcribing, prog.done, prog.total)
+                    prog != null && prog.stage == "summarising" && prog.total > 1 ->
+                        stringResource(R.string.meeting_progress_summarising, prog.done, prog.total)
+                    card.type == TYPE_VOICE -> stringResource(R.string.status_summarising)
+                    else -> stringResource(R.string.status_analysing)
+                }
+                Text(label, style = MaterialTheme.typography.bodySmall, color = cs.primary)
+            }
+            if (prog != null && prog.total > 1) {
+                Spacer(Modifier.height(6.dp))
+                LinearProgressIndicator(
+                    progress = { (prog.done.toFloat() / prog.total.toFloat()).coerceIn(0.05f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(50)),
+                )
+            }
         }
         Status.UPDATING -> Row(verticalAlignment = Alignment.CenterVertically) {
             Pulse(); Spacer(Modifier.width(6.dp))
@@ -452,6 +483,7 @@ fun CaptureCard(
     tasks: List<PlanItem> = emptyList(),
     onToggleTask: ((PlanItem) -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
+    onTagClick: ((String) -> Unit)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     val ctxH = LocalContext.current
@@ -459,7 +491,11 @@ fun CaptureCard(
     val containerColor = if (selected) cs.secondaryContainer.copy(alpha = 0.55f) else LocalTones.current.card
     val borderStroke = if (selected) BorderStroke(2.dp, cs.primary) else BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.45f))
     val deleteLabel = stringResource(R.string.menu_delete_note)
+    val copySummaryLabel = stringResource(R.string.btn_copy_summary)
+    val shareSummaryLabel = stringResource(R.string.btn_share_summary)
     val previewUnavailable = stringResource(R.string.preview_unavailable_short)
+    val isMeeting = Meta.isMeeting(card.meta)
+    val canShareSummary = card.summary.isNotBlank() || card.note.isNotBlank() || tasks.isNotEmpty() || card.actions.isNotEmpty()
 
     Surface(
         shape = shape,
@@ -510,11 +546,34 @@ fun CaptureCard(
                     }
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = fullDateTimeLabel(ctxH, card.created),
+                        text = fullDateTimeLabel(ctxH, card.created) +
+                            if (isMeeting) " · " + stringResource(R.string.badge_meeting) else "",
                         style = MaterialTheme.typography.labelMedium,
-                        color = cs.onSurfaceVariant,
+                        color = if (isMeeting) cs.primary else cs.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
+                    if (canShareSummary && !selected) {
+                        Box(
+                            Modifier.size(32.dp).clip(CircleShape).clickable(onClickLabel = copySummaryLabel) {
+                                Haptics.tap(ctxH)
+                                Export.copySummary(ctxH, card, tasks)
+                            },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Ico.Copy, cs.onSurfaceVariant, 16.dp)
+                        }
+                        Box(
+                            Modifier.size(32.dp).clip(CircleShape).clickable(onClickLabel = shareSummaryLabel) {
+                                Haptics.tap(ctxH)
+                                Export.shareSummary(ctxH, card, tasks)
+                            },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Ico.Share, cs.primary, 16.dp)
+                        }
+                    }
                     if (onDelete != null && !selected) {
                         Box(
                             Modifier.size(32.dp).clip(CircleShape).clickable(onClickLabel = deleteLabel) {
@@ -631,17 +690,20 @@ fun CaptureCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         card.tags.take(4).forEach { tag ->
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = cs.surfaceContainerHigh,
-                            ) {
-                                Text(
-                                    text = "#$tag",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = cs.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                )
-                            }
+                            AssistChip(
+                                onClick = {
+                                    Haptics.tap(ctxH)
+                                    if (onTagClick != null) onTagClick(tag) else onClick()
+                                },
+                                label = {
+                                    Text(
+                                        text = "#$tag",
+                                        style = MaterialTheme.typography.labelSmall,
+                                    )
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.height(28.dp),
+                            )
                         }
                     }
                 }
