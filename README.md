@@ -58,14 +58,24 @@ MindMylo is a free, ad-free, private space for voice notes, meetings, screenshot
 
 ## Screenshots
 
+Fresh **Material You** screenshots of the current MindMylo interface are coming soon.
+
+<!--
+  AUTHOR NOTE — how to add the new Material You screenshots:
+  1. Save 3–4 tall PNG screenshots (portrait, same device/theme) into assets/screenshots/,
+     for example: home.png, capture.png, recording.png, transcript.png.
+  2. Uncomment the gallery below and adjust the file names and captions if needed.
+  3. Keep the fixed width="220" and no border styling for a clean horizontal gallery.
+
 <table>
   <tr>
-    <td align="center" width="25%"><img src="assets/capture.jpg" width="220" alt="MindMylo quick capture menu"><br><sub><b>Quick capture</b></sub></td>
-    <td align="center" width="25%"><img src="assets/library.jpg" width="220" alt="MindMylo notes library"><br><sub><b>Library</b></sub></td>
-    <td align="center" width="25%"><img src="assets/recording.jpg" width="220" alt="MindMylo voice recording with key moment"><br><sub><b>Voice recording</b></sub></td>
-    <td align="center" width="25%"><img src="assets/transcript.jpg" width="220" alt="MindMylo transcript and summary view"><br><sub><b>Transcript &amp; summary</b></sub></td>
+    <td align="center" width="25%"><img src="assets/screenshots/home.png" width="220" alt="MindMylo — Material You notes feed"><br><sub><b>Notes</b></sub></td>
+    <td align="center" width="25%"><img src="assets/screenshots/capture.png" width="220" alt="MindMylo — Material You quick capture"><br><sub><b>Quick capture</b></sub></td>
+    <td align="center" width="25%"><img src="assets/screenshots/recording.png" width="220" alt="MindMylo — Material You meeting and voice recording"><br><sub><b>Meeting &amp; recording</b></sub></td>
+    <td align="center" width="25%"><img src="assets/screenshots/transcript.png" width="220" alt="MindMylo — Material You AI summary and tasks"><br><sub><b>AI summary &amp; tasks</b></sub></td>
   </tr>
 </table>
+-->
 
 ---
 
